@@ -1,0 +1,128 @@
+# Building and testing
+
+## The source
+
+| Folder | Contents |
+|---|---|
+| `include/mapglobe/core`, `src/core` | the core (`mapglobe::core`): no Qt, no GPU. The camera, the tiles and layers, the objects, the scene and its frame as plain data, the height layer, the tile store. It talks to the rest through two seams: a `Host` (files, downloads, threads) and a `RenderDevice` (`globe_device.hpp`) |
+| `include/mapglobe/qt`, `src/qt`, `qt` | the Qt layer (`mapglobe::qt`): the RenderDevice on QRhi (`globe_rhi`), the Qt Host (`globe_qt_host`), the tile store's reading connections and writer threads (`globe_qt_store`), `GlobeView` (all of the globe but the widget) and the thin C++ `GlobeWidget`. The shaders and the bundled data are compiled in as Qt resources |
+| `shaders`, `data` | the shaders' GLSL, and the bundled data: the basemaps' list, Natural Earth's tiles and coastlines, the geoid's grid, the stars, the height sources |
+| `bindings/python` | the Python package: `mapglobe._core` (the objects and the height layer) and `mapglobe.qt._qt` (`GlobeView`), pybind11 modules, with the Python files over them |
+| `demo` | `mapglobe_demo`: the demo window |
+| `tools` | `mapglobe_snapshot`: the globe offscreen to a PNG; `mapglobe_tiles`: the tile store's tools ([tile-store.md](tile-store.md), section 6); `demo_objects.hpp`, the demo's test objects; `check_flat_look.py`; the scripts that made the bundled data; `ci`, for the wheels |
+| `tests` | doctest tests (`mapglobe_tests`). `case_runner.*` runs the shared cases in `tests/cases`; `calls_*.cpp` list each module's functions. `tests/qt`: `mapglobe_qt_tests`, the Qt layer's tests. `tests/python`: the Python package's tests. `tests/reference`: reference images |
+| `third_party` | nlohmann/json, doctest, earcut.hpp, Clipper2, GeographicLib's geodesic routines, LodePNG, cgltf and SQLite (`third_party/README.md`) |
+
+## On the desktop
+
+With CMake 3.25 or newer, from the clone:
+
+```
+cmake --preset msvc            (Windows; or clang, gcc)
+cmake --build --preset msvc
+ctest --preset msvc
+```
+
+The Qt layer and its programs are built when CMake finds Qt 6.12 (Core, Gui, Widgets,
+Network and ShaderTools) in `MAPGLOBE_QT_DIR` or on `CMAKE_PREFIX_PATH`. The `msvc` preset
+looks in `C:/Qt/6.12.1/msvc2022_64`; set `-DMAPGLOBE_QT_DIR=...` for another place.
+Without Qt it builds the core only. On Windows the programs land in
+`build/msvc/qt/Release`, with the Qt libraries next to them (`windeployqt`):
+
+```
+build\msvc\qt\Release\mapglobe_demo.exe [tiles folder]
+build\msvc\qt\Release\mapglobe_snapshot.exe out.png --lon 16 --lat 64 --height 6000000 --coastlines
+```
+
+`mapglobe_demo --check out.png` runs the demo off the screen: it adds the test objects
+and points, waits for the tiles and saves the globe's image. The demo also takes
+`--terrain` and `--place NAME` (a place of its *Go to* menu).
+
+Options:
+
+- `MAPGLOBE_BUILD_TESTS`, `MAPGLOBE_BUILD_PROGRAMS`: the tests, and the demo and tools
+  (on when MapGlobe is the top project, off inside another).
+- `MAPGLOBE_BUILD_PYTHON`: the Python package (below).
+- `MAPGLOBE_SQLITE`: which SQLite the tile store uses ([tile-store.md](tile-store.md),
+  section 5).
+- `MAPGLOBE_WARNINGS_AS_ERRORS`.
+
+## The Python package
+
+`-DMAPGLOBE_BUILD_PYTHON=ON` builds the package with the interpreter that has PySide6 6.12
+and NumPy (pybind11 is taken from it, or downloaded):
+
+```
+cmake --preset msvc -DMAPGLOBE_BUILD_PYTHON=ON -DPython_EXECUTABLE=<python.exe>
+cmake --build --preset msvc
+```
+
+The package lands in `build/msvc/python/mapglobe`. With `build/msvc/python` on
+`sys.path`, `import mapglobe.qt` gives the widget. Without Qt, only `mapglobe` and
+`mapglobe.heights` are built.
+
+`pyproject.toml` builds wheels with scikit-build-core:
+`pip wheel . -C cmake.define.MAPGLOBE_QT_DIR=C:/Qt/6.12.1/msvc2022_64`. The released wheels
+are built by `.github/workflows/release.yml` with cibuildwheel, which installs Qt with
+`tools/ci/install_qt.sh`.
+
+## In the browser
+
+The core and its tests also build for WebAssembly and run under Node.js. This needs the
+Emscripten SDK that Qt 6.12 uses (5.0.5), with `EMSDK` set (run `emsdk_env` first):
+
+```
+cmake --preset emscripten
+cmake --build --preset emscripten
+ctest --preset emscripten
+```
+
+The demo also builds for the browser, with Qt 6.12's single-threaded WebAssembly build
+(the `wasm` preset; edit its Qt paths for another installation). The same `EMSDK` is
+needed. `emsdk_env.bat` started from Git Bash prints bash `export` lines instead of
+setting the variables, so run it from a Windows command prompt. Then:
+
+```
+cmake --preset wasm
+cmake --build --preset wasm
+python -m http.server 8765 --bind 127.0.0.1 --directory build/wasm/qt
+```
+
+and open http://127.0.0.1:8765/mapglobe_demo.html. The browser build uses the kind of
+exceptions the Qt package was built with (JavaScript exceptions,
+`MAPGLOBE_WASM_EXCEPTIONS=js`). With no threads there, the Host decodes images on the GUI
+thread, between frames. The build puts the geoid's grid beside the page, for terrain:
+AWS's height tiles may be fetched by a page of any site. The demo takes its arguments as
+the page's `qtLoad` arguments.
+
+## The tests
+
+- `mapglobe_tests`: the core's doctest tests, and every shared case in `tests/cases`: the
+  functions, the camera, the gestures and the scene scripts, and the files with formats
+  of their own (`tests/cases/README.md`).
+- `mapglobe_qt_tests`: the Qt layer: the tile store's threads, the Qt Host against a
+  small HTTP server, the RHI device, `GlobeView`. Run it with `QT_QPA_PLATFORM=offscreen`
+  to keep its windows off the screen.
+- `tests/python`: `python -m unittest discover -s tests/python`, with the package built
+  (`MAPGLOBE_PYTHON_PATH` names another folder than `build/msvc/python`).
+  `test_package.py` is what the wheels are tested with.
+- `tools/check_flat_look.py` renders nine views of the flat look on WARP (Direct3D 11 in
+  software) and compares them pixel by pixel with `tests/reference/flat_look`. The flat
+  look must stay the same to the pixel.
+
+## Conventions
+
+The core was ported from MapGlobe's first version, in Python, and keeps its ways where
+results depend on them:
+
+- **The names.** A Python module became a file (`GlobeMath.py` is `globe_math.hpp/.cpp`,
+  in the namespace `mapglobe::globe_math`), with the same names for functions and classes.
+- **Python's numeric semantics** (`include/mapglobe/core/py.hpp`): `%` on floats takes
+  the sign of the divisor, `round` rounds halves to even, and `math.radians` multiplies by
+  pi / 180.
+- **NumPy arrays** became `std::vector` or `std::span`, and vectors of 3 `Vec3`
+  (`include/mapglobe/core/vec.hpp`; matrices are row-major, as in NumPy).
+- **Everything in a shared case must agree** within the file's tolerance. When the code
+  differs for a good reason, the case is changed on purpose, with the reason.
+
+The code is formatted with clang-format (`.clang-format`).

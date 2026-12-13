@@ -1,0 +1,93 @@
+# The Python package mapglobe: the object items, the outlines and the height layer without
+# Qt (mapglobe, mapglobe.heights), and the globe widget for PySide6 (mapglobe.qt).
+#   pip install mapglobe        (ready-built wheels)
+#   pip install .               (from the source: a C++20 compiler, CMake 3.25 or newer, and
+#                                Qt 6.12 for that compiler, in MAPGLOBE_QT_DIR or with
+#                                -C cmake.define.MAPGLOBE_QT_DIR=C:/Qt/6.12.1/msvc2022_64)
+# mapglobe.qt uses PySide6's Qt at run time, so PySide6 must have the Qt minor version it
+# was built with (6.12).
+
+[build-system]
+requires = ["scikit-build-core>=0.11", "pybind11>=3.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "mapglobe"
+dynamic = ["version"]
+description = "A 3D globe for Qt, C++ and Python: imagery, terrain, objects, light and stars"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "third_party/cgltf/LICENSE",
+                 "third_party/clipper2/LICENSE", "third_party/earcut/LICENSE",
+                 "third_party/geodesic/LICENSE", "third_party/json/LICENSE.MIT",
+                 "third_party/lodepng/LICENSE", "third_party/pybind11/LICENSE",
+                 "third_party/sqlite/LICENSE.md"]
+requires-python = ">=3.10"
+dependencies = ["PySide6-Essentials>=6.12.1,<6.13", "numpy>=1.24"]
+authors = [{ name = "cstausland" }]
+keywords = ["globe", "3d", "map", "gis", "terrain", "imagery", "qt", "pyside6"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Environment :: X11 Applications :: Qt",
+    "Topic :: Scientific/Engineering :: GIS",
+    "Topic :: Scientific/Engineering :: Visualization",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+]
+
+[project.urls]
+Homepage = "https://github.com/cstausland/mapglobe"
+Issues = "https://github.com/cstausland/mapglobe/issues"
+
+[tool.scikit-build]
+minimum-version = "0.11"
+cmake.version = ">=3.25"
+cmake.build-type = "Release"
+wheel.packages = []
+# Never ship build output, local tiles or downloads; the reference images are for the
+# flat-look check only.
+sdist.exclude = ["build/", "out/", "dist/", "tiles/", ".vscode/", "data/natural_earth_src/",
+                 "tests/reference/"]
+
+[tool.scikit-build.cmake.define]
+MAPGLOBE_BUILD_PYTHON = "ON"
+MAPGLOBE_PYTHON_REQUIRE_QT = "ON"
+MAPGLOBE_BUILD_TESTS = "OFF"
+MAPGLOBE_BUILD_PROGRAMS = "OFF"
+MAPGLOBE_QT_DIR = { env = "MAPGLOBE_QT_DIR", default = "" }
+
+[tool.scikit-build.metadata.version]
+provider = "scikit_build_core.metadata.regex"
+input = "CMakeLists.txt"
+regex = 'VERSION\s+(?P<value>\d+\.\d+\.\d+)'
+
+# The wheels (.github/workflows/release.yml): Qt 6.12 for each compiler is installed first
+# (tools/ci/install_qt.sh). Qt's libraries stay out of the wheels: they are PySide6's.
+[tool.cibuildwheel]
+build-frontend = "build"
+skip = ["*-musllinux_*", "*-win32", "*_i686", "*-win_arm64"]
+test-command = "python -m unittest discover -v -s {project}/tests/python -p test_package.py"
+
+[tool.cibuildwheel.windows]
+before-all = "bash {project}/tools/ci/install_qt.sh windows"
+environment = { MAPGLOBE_QT_DIR = "C:/Qt/6.12.1/msvc2022_64" }
+
+[tool.cibuildwheel.linux]
+archs = ["x86_64"]
+# PySide6 6.12's wheels are manylinux_2_34, as Qt's own Linux build
+manylinux-x86_64-image = "manylinux_2_34"
+before-all = "bash {project}/tools/ci/install_qt.sh linux"
+environment = { MAPGLOBE_QT_DIR = "/opt/Qt/6.12.1/gcc_64" }
+repair-wheel-command = "auditwheel repair --exclude 'libQt6*' --exclude 'libicu*' -w {dest_dir} {wheel}"
+
+# Apple silicon, macOS 14 or newer (as PySide6 6.12)
+[tool.cibuildwheel.macos]
+archs = ["arm64"]
+before-all = "bash {project}/tools/ci/install_qt.sh macos"
+environment = { MACOSX_DEPLOYMENT_TARGET = "14.0", MAPGLOBE_QT_DIR = "/Users/runner/Qt/6.12.1/macos" }
+repair-wheel-command = "delocate-wheel --require-archs {delocate_archs} --exclude Qt -w {dest_dir} -v {wheel}"

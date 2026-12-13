@@ -1,0 +1,94 @@
+# MapGlobe in Python
+
+One package, `mapglobe`, in three parts:
+
+- **`mapglobe`**: the objects (`ShapeItem`, `SphereItem`, `ConeItem`, `ImageItem`,
+  `GridItem`, `ModelItem`, …), the ready-made outlines and the star catalogue. No Qt.
+- **`mapglobe.qt`**: `GlobeWidget`, a PySide6 `QWidget` with the globe in it, and the
+  objects again, so that one import is enough.
+- **`mapglobe.heights`**: the height layer: heights of an area or of points, with NumPy
+  arrays in and out. No Qt.
+
+`mapglobe.qt` is built against Qt 6.12 and uses the Qt libraries that PySide6 has, so
+PySide6 must have the same minor version: the package asks for PySide6-Essentials 6.12.
+
+## The widget
+
+```python
+from PySide6.QtWidgets import QApplication
+import mapglobe.qt as mg
+
+app = QApplication([])
+globe = mg.GlobeWidget()                 # or GlobeWidget(tiles_dir, tile_set_name)
+globe.objectClicked.connect(print)
+globe.add_object(mg.ConeItem(15.0, 68.0, 20.0, range=30000.0, elevation=10.0,
+                             footprint=True), "radar")
+globe.add_object(mg.GridItem(mg.LonLatFrame(15.0, 68.5, 0.1, -0.1),
+                             [[0.2, 0.5], [0.8, None]], ["#2040ff", "#ffff00"]), "grid")
+globe.add_object(mg.ModelItem("launcher.glb", 15.0, 68.0, heading=30.0,
+                              minimum_pixel_size=48.0,
+                              nodes={"turret": {"heading": 40.0}}), "launcher")
+globe.add_object(mg.ShapeItem(mg.annulus(15.0, 68.0, 20000.0, 10000.0), closed=True,
+                              fill_colour="#40ff0000"), "zone")
+globe.fly_to(15.0, 68.0, 80000.0, tilt=50.0)
+globe.show()
+app.exec()
+```
+
+The items take their fields as keywords; `help(mg.ShapeItem)` lists them. `map_outline(item)`
+gives what a 2D map draws for an item, and `circle`, `ellipse`, `sector`, `annulus` and
+`corridor` the ready-made outlines.
+
+`GlobeWidget`'s signals are named as a 2D map widget's often are: `statusChanged`,
+`viewChanged`, `objectClicked`, `objectHovered`, `emptyClicked`, `doubleClicked`,
+`contextMenuRequested`, `pointClicked`, `pointHovered`, `handleDragged`,
+`handleReleased`, `handleClicked`, `rulerChanged` and more. Its methods are those of
+[the guide](guide.md): layers, objects, handles and the ruler, the camera (`fly_to`,
+`zoom_to_bbox`, `view_state`), the lit look, the stars, terrain, and `save_image`.
+
+The terrain: `set_terrain(True)` takes the heights from the bundled `heights.json` (AWS's
+Terrarium tiles, downloaded as needed), or from the sources given to
+`set_height_sources` (`mapglobe.heights` sources, or paths of GeoPackages of heights);
+`set_vertical_exaggeration(2.0)` draws the heights twice as high.
+
+## The height layer
+
+`mapglobe.heights` needs neither Qt nor PySide6. It has the height sources, `prepare`
+and `sample`, with NumPy arrays in and out; `sample`, `grid` and `prepare` let other Python
+threads run while they work. It reads packages and caches, and downloads nothing:
+
+```python
+import mapglobe.heights as mh
+
+layer = mh.Heights(root="C:/maps/heights")  # the bundled heights.json and geoid
+# or a package made with GDAL: mh.Heights([mh.package_source("C:/maps/dem.gpkg")])
+with layer.prepare(area=(4.0, 57.0, 32.0, 72.0), detail_m=30.0, network="offline") as p:
+    heights = p.sample(lon, lat)     # arrays of one shape, or two numbers
+    grid = p.grid((10.0, 59.0, 11.0, 60.0), 512, 256)  # float32, rows x columns
+    print(p.report.as_dict())        # the sources, levels and tiles that made the answer
+```
+
+A prepare that cannot give what was asked raises `PrepareError`, with the report;
+`missing="coarser"` takes the best there is instead. A point outside what was prepared
+raises `OutsideError`. `mh.geoid_height(lon, lat)` gives the bundled geoid's heights.
+
+## Building it
+
+From a clone, with Qt 6.12 for your compiler and a Python that has PySide6 6.12 and
+NumPy ([building.md](building.md)):
+
+```
+pip wheel . -C cmake.define.MAPGLOBE_QT_DIR=C:/Qt/6.12.1/msvc2022_64
+```
+
+or with CMake, which puts the package in `build/msvc/python/mapglobe`:
+
+```
+cmake --preset msvc -DMAPGLOBE_BUILD_PYTHON=ON -DPython_EXECUTABLE=<that python>
+cmake --build --preset msvc
+```
+
+On Linux and macOS the package has its own SQLite as a library, `libmapglobe_sqlite3`,
+which both modules use. A program that opens MapGlobe's tile files with Python's
+`sqlite3` too should build MapGlobe with `-DMAPGLOBE_SQLITE=python`
+([tile-store.md](tile-store.md), section 5).

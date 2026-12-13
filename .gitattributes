@@ -1,0 +1,4 @@
+# Images and data files are binary: never convert line endings in them.
+*.jpg binary
+*.png binary
+*.bin binary

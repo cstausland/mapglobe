@@ -1,0 +1,540 @@
+"""Widget tests of mapglobe.qt's GlobeWidget. The package is looked for in
+build/msvc/python (the C++ build), in MAPGLOBE_PYTHON_PATH, or where it is installed;
+without it the tests are skipped.
+
+The widgets are shown off the screen. Events are Qt events sent to the GPU view, so each
+test goes through the widget, its event handling, the globe and back out as signals.
+Run: py -3.14 -m unittest discover -s tests/python"""
+
+import json
+import math
+import os
+import sqlite3
+import struct
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PACKAGE_PATH = os.environ.get("MAPGLOBE_PYTHON_PATH",
+                              os.path.join(HERE, "build", "msvc", "python"))
+
+from PySide6.QtCore import QEvent, QPointF, Qt, QThread  # noqa: E402
+from PySide6.QtGui import QColor, QImage, QKeyEvent, QMouseEvent  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+try:
+    sys.path.insert(0, PACKAGE_PATH)
+    import mapglobe.qt as cpp_impl  # noqa: E402
+except ImportError:
+    cpp_impl = None
+
+app = QApplication.instance() or QApplication([])
+
+WIDTH = 800
+HEIGHT = 600
+CENTRE = (WIDTH / 2, HEIGHT / 2)
+VIEW = {"lon": 16.0, "lat": 69.0, "height": 400000.0, "heading": 0.0, "tilt": 0.0}
+
+
+def is_loading(globe):
+    return globe.is_loading()
+
+
+def mouse(globe, kind, x, y, button=Qt.MouseButton.NoButton,
+          modifiers=Qt.KeyboardModifier.NoModifier):
+    point = QPointF(x, y)
+    buttons = button if kind != QEvent.Type.MouseButtonRelease else Qt.MouseButton.NoButton
+    event = QMouseEvent(kind, point, globe.view.mapToGlobal(point), button, buttons, modifiers)
+    QApplication.sendEvent(globe.view, event)
+
+
+def click(globe, x, y, button=Qt.MouseButton.LeftButton):
+    mouse(globe, QEvent.Type.MouseButtonPress, x, y, button)
+    mouse(globe, QEvent.Type.MouseButtonRelease, x, y, button)
+
+
+def key(globe, qt_key):
+    QApplication.sendEvent(globe.view, QKeyEvent(QEvent.Type.KeyPress, qt_key,
+                                                 Qt.KeyboardModifier.NoModifier))
+
+
+class Recorder:
+    """Collects a signal's arguments."""
+
+    def __init__(self, signal):
+        self.calls = []
+        signal.connect(self.record)
+
+    def record(self, *args):
+        self.calls.append(args)
+
+
+class WidgetChecks:
+    """The tests; `impl` is the package (mapglobe.qt)."""
+
+    impl = None
+
+    def setUp(self):
+        if self.impl is None:
+            self.skipTest("the package mapglobe.qt is not built")
+        self.globe = self.impl.GlobeWidget()
+        self.globe.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        self.globe.resize(WIDTH, HEIGHT)
+        self.globe.show()
+        self.globe.apply_view_state(VIEW)
+
+    def tearDown(self):
+        if self.impl is not None:
+            self.globe.close()
+            self.globe.deleteLater()
+            app.processEvents()
+
+    def settle(self):
+        """Draw until every tile and image is in, then a few frames more."""
+        image = self.globe.render_image()
+        for _ in range(400):
+            if not is_loading(self.globe):
+                break
+            app.processEvents()
+            QThread.msleep(5)
+            image = self.globe.render_image()
+        for _ in range(3):
+            app.processEvents()
+            image = self.globe.render_image()
+        return image
+
+    # ------------------------------------------------------------- drawing
+
+    def test_draws_the_globe_and_reports_its_status(self):
+        status = Recorder(self.globe.statusChanged)
+        image = self.settle()
+        ratio = image.width() / WIDTH
+        self.assertEqual(image.height(), round(HEIGHT * ratio))
+        centre = image.pixelColor(image.width() // 2, image.height() // 2)
+        self.assertGreater(centre.blue(), 60)                  # the sea off Norway, lit
+        self.assertTrue(status.calls)
+        self.assertIn("eye 400 km", status.calls[-1][0])
+
+    def test_overlay_in_its_corner(self):
+        overlay = QImage(40, 30, QImage.Format.Format_ARGB32_Premultiplied)
+        overlay.fill(QColor(255, 0, 0))
+        self.globe.set_overlay("legend", overlay, "top-left", 0.0)
+        image = self.settle()
+        self.assertEqual(image.pixelColor(5, 5).name(), "#ff0000")
+        self.globe.remove_overlay("legend")
+        image = self.settle()
+        self.assertNotEqual(image.pixelColor(5, 5).name(), "#ff0000")
+
+    # ------------------------------------------------------------- the view
+
+    def test_view_state_round_trip(self):
+        state = {"lon": 10.0, "lat": 50.0, "height": 1.0e6, "heading": 30.0, "tilt": 20.0}
+        self.globe.apply_view_state(state)
+        got = self.globe.view_state()
+        for name in state:
+            self.assertAlmostEqual(got[name], state[name], places=6)
+        self.assertFalse(got["lit"])
+
+    def test_lighting_key(self):
+        changed = Recorder(self.globe.viewChanged)
+        key(self.globe, Qt.Key.Key_L)
+        self.assertTrue(self.globe.lighting())
+        self.assertTrue(changed.calls)
+
+    def test_layers_and_attribution(self):
+        self.assertIn("natural_earth", self.globe.available_tile_sets())
+        self.assertEqual(self.globe.layer_names(), ["natural_earth"])
+        self.assertIn("Natural Earth", self.globe.attribution())
+        self.globe.set_layer_visible("natural_earth", False)
+        self.assertEqual(self.globe.attribution(), "")
+
+    # ------------------------------------------------------------- objects
+
+    def test_objects_are_added_replaced_and_removed(self):
+        impl = self.impl
+        self.globe.add_object(impl.ShapeItem([[[16, 69], [17, 69.5]]], colour="#ff0000"), "line")
+        self.globe.add_object(impl.LabelItem(16.0, 69.0, "Andøya"), "label")
+        self.globe.add_object(impl.MeshItem([[16, 69, 0], [16.1, 69, 0], [16, 69.1, 500]],
+                                            [[0, 1, 2]], "#ff00ff00"), "mesh")
+        self.globe.add_object(impl.ShapeItem([[[16, 69], [16.2, 69], [16.2, 69.1]]],
+                                             closed=True, fill_colour="#8000ff00"), "line")
+        self.assertEqual(self.globe.object_ids(), ["line", "label", "mesh"])
+        self.globe.remove_object_id("label")
+        self.assertEqual(self.globe.object_ids(), ["line", "mesh"])
+        self.settle()
+
+    def test_items_refused_as_in_python(self):
+        impl = self.impl
+        with self.assertRaises(ValueError):
+            impl.PointSetItem([[0.0, 0.0]], symbol="hexagon")
+        with self.assertRaises(ValueError):
+            impl.ShapeItem([[[0.0, 0.0], [1.0, 1.0]]], interpolation="spline")
+        with self.assertRaises(ValueError):
+            impl.ShapeItem([[[0.0, 0.0], [1.0, 1.0]]], top_altitude=100.0)
+
+    def test_hover_and_click_a_point(self):
+        hovered = Recorder(self.globe.objectHovered)
+        point_hovered = Recorder(self.globe.pointHovered)
+        clicked = Recorder(self.globe.objectClicked)
+        point_clicked = Recorder(self.globe.pointClicked)
+        self.globe.add_object(self.impl.PointSetItem([[VIEW["lon"], VIEW["lat"]]], size=16.0),
+                              "boat")
+        self.settle()
+        mouse(self.globe, QEvent.Type.MouseMove, *CENTRE)
+        self.assertEqual(hovered.calls[-1], ("boat",))
+        self.assertEqual(point_hovered.calls[-1], ("boat", 0))
+        click(self.globe, *CENTRE)
+        self.assertEqual(clicked.calls, [("boat",)])
+        object_id, index, lon, lat = point_clicked.calls[0]
+        self.assertEqual((object_id, index), ("boat", 0))
+        self.assertAlmostEqual(lon, VIEW["lon"], places=6)
+        self.assertAlmostEqual(lat, VIEW["lat"], places=6)
+        self.assertEqual(self.globe.object_at(*CENTRE), ("boat", 0))
+
+    def test_click_on_nothing_and_the_context_menu(self):
+        empty = Recorder(self.globe.emptyClicked)
+        menu = Recorder(self.globe.contextMenuRequested)
+        self.settle()
+        click(self.globe, *CENTRE)
+        lon, lat = empty.calls[0]
+        self.assertAlmostEqual(lon, VIEW["lon"], places=3)
+        self.assertAlmostEqual(lat, VIEW["lat"], places=3)
+        click(self.globe, *CENTRE, Qt.MouseButton.RightButton)
+        object_id, lon, lat, position = menu.calls[0]
+        self.assertEqual(object_id, "")
+        self.assertAlmostEqual(lat, VIEW["lat"], places=3)
+
+    # ------------------------------------------------------------- editing
+
+    def test_handles_click_and_drag(self):
+        clicked = Recorder(self.globe.handleClicked)
+        dragged = Recorder(self.globe.handleDragged)
+        released = Recorder(self.globe.handleReleased)
+        self.globe.set_handles([("h1", VIEW["lon"], VIEW["lat"], "square")])
+        self.settle()
+        self.assertEqual(self.globe.handle_ids(), ["h1"])
+        click(self.globe, *CENTRE)
+        self.assertEqual(clicked.calls, [("h1",)])
+        x, y = CENTRE
+        mouse(self.globe, QEvent.Type.MouseButtonPress, x, y, Qt.MouseButton.LeftButton)
+        mouse(self.globe, QEvent.Type.MouseMove, x + 40, y, Qt.MouseButton.LeftButton)
+        mouse(self.globe, QEvent.Type.MouseButtonRelease, x + 40, y, Qt.MouseButton.LeftButton)
+        self.assertTrue(dragged.calls)
+        handle_id, lon, lat = released.calls[-1]
+        self.assertEqual(handle_id, "h1")
+        self.assertGreater(lon, VIEW["lon"])                    # dragged east
+        self.assertAlmostEqual(lat, VIEW["lat"], places=1)
+
+    def test_ruler(self):
+        enabled = Recorder(self.globe.rulerEnabledChanged)
+        changed = Recorder(self.globe.rulerChanged)
+        self.settle()
+        self.globe.set_ruler_enabled(True)
+        self.assertEqual(enabled.calls, [(True,)])
+        click(self.globe, *CENTRE)
+        self.assertTrue(self.globe.ruler_measuring())
+        self.globe.set_ruler(10.75, 59.91, 18.96, 69.65)
+        lon1, lat1, lon2, lat2, metres, azimuth = self.globe.ruler()
+        # Oslo to Tromsø: pyproj's geodesic (tests/cases/calls.json, ruler_measure)
+        self.assertAlmostEqual(metres, 1151556.24604, delta=0.01)
+        self.assertAlmostEqual(azimuth, 16.1028415269, places=6)
+        self.assertFalse(self.globe.ruler_measuring())
+        self.assertTrue(changed.calls)
+        self.globe.ruler_escape()
+        self.assertIsNone(self.globe.ruler())
+
+
+class CppWidgetTest(WidgetChecks, unittest.TestCase):
+    impl = cpp_impl
+
+    def test_stars_and_time(self):
+        catalogue = cpp_impl.star_catalogue()
+        self.assertEqual(len(catalogue), 9096)
+        self.assertIn("Hoffleit", catalogue.notes)
+        sirius = min(catalogue.stars, key=lambda star: star.vmag)
+        self.assertEqual((sirius.hr, sirius.name, sirius.vmag, sirius.b_v),
+                         (2491, "9 Alp CMa", -1.46, 0.0))
+        self.assertAlmostEqual(sirius.pm_dec, -1.205)
+        self.assertTrue(any(star.b_v is None for star in catalogue.stars))
+        own = cpp_impl.star_catalogue("hr,name,ra,dec,pm_ra,pm_dec,vmag,b_v\n1,,10,20,0,0,4,\n")
+        self.assertEqual((len(own), own.stars[0].ra, own.stars[0].b_v), (1, 10.0, None))
+        with self.assertRaises(RuntimeError):
+            cpp_impl.star_catalogue("not,a,star,file\n")
+
+        # Off by default; on from Oslo looking at Orion, with the sky off, they show.
+        self.assertFalse(self.globe.stars())
+        self.assertIsNone(self.globe.time())
+        self.globe.set_sky(False)
+        self.globe.set_time(1796859360.0)   # 2026-12-09 23:36 UTC
+        self.assertEqual(self.globe.time(), 1796859360.0)
+        self.globe.apply_view_state({"lon": 10.75, "lat": 59.91, "height": 200.0,
+                                     "heading": 180.0, "tilt": 115.0})
+        dark = self.settle()
+        self.globe.set_stars(True, 2.0)
+        self.assertTrue(self.globe.stars())
+        self.assertEqual(self.globe.star_brightness(), 2.0)
+        starry = self.settle()
+
+        def lit(image):
+            return sum(1 for y in range(0, image.height(), 2) for x in range(0, image.width(), 2)
+                       if QColor(image.pixel(x, y)).lightness() > 60)
+
+        self.assertEqual(lit(dark), 0)
+        self.assertGreater(lit(starry), 50)
+        with self.assertRaises(ValueError):
+            self.globe.set_stars(True, -1.0)
+        self.globe.set_star_catalogue(own)
+        self.globe.set_time(None)
+        self.assertIsNone(self.globe.time())
+
+    def test_lit_look(self):
+        def lightness(image):
+            values = [QColor(image.pixel(x, y)).lightness()
+                      for y in range(0, image.height(), 8) for x in range(0, image.width(), 8)]
+            return sum(values) / len(values)
+
+        self.globe.set_time(1796859360.0)   # 2026-12-09 23:36 UTC: night over Europe
+        self.globe.apply_view_state({"lon": 10.75, "lat": 59.91, "height": 2000000.0,
+                                     "heading": 0.0, "tilt": 0.0})
+        flat = lightness(self.settle())
+        self.assertFalse(self.globe.lighting())
+        self.globe.set_lighting(True)
+        self.assertTrue(self.globe.lighting())
+        self.assertEqual(self.globe.night_brightness(), 0.35)
+        night = lightness(self.settle())
+        self.assertLess(night, flat * 0.8)
+        self.globe.set_night_brightness(0.1)
+        self.assertEqual(self.globe.night_brightness(), 0.1)
+        darker = lightness(self.settle())
+        self.assertLess(darker, night)
+        with self.assertRaises(ValueError):
+            self.globe.set_night_brightness(1.5)
+
+        # The sun behind the viewer: the side in view is lit, whatever the time
+        self.assertFalse(self.globe.sun_follows_camera())
+        self.globe.set_sun_follows_camera(True)
+        self.assertTrue(self.globe.sun_follows_camera())
+        day = lightness(self.settle())
+        self.assertGreater(day, night)
+
+        name = self.globe.layer_names()[0]
+        self.globe.set_layer_shading(name, 0.5)
+        with self.assertRaises(ValueError):
+            self.globe.set_layer_shading(name, 2.0)
+
+        # The sun's shadows: on by default, out to a distance chosen from the height
+        self.assertTrue(self.globe.shadows())
+        self.assertEqual(self.globe.shadow_distance(), 0.0)
+        self.globe.set_shadow_distance(8000.0)
+        self.assertEqual(self.globe.shadow_distance(), 8000.0)
+        with self.assertRaises(ValueError):
+            self.globe.set_shadow_distance(-1.0)
+        self.globe.set_shadows(False)
+        self.assertFalse(self.globe.shadows())
+        self.settle()
+
+    def test_corridors_and_volumes(self):
+        impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
+        corridor = impl.ShapeItem([[[lon - 0.5, lat], [lon + 0.5, lat]]], fill_colour="#ff0000",
+                                  corridor_width=20000.0, corners="mitre")
+        self.assertEqual((corridor.corridor_width, corridor.corners), (20000.0, "mitre"))
+        (band,) = impl.map_outline(corridor)
+        self.assertAlmostEqual(min(p[1] for p in band), lat - 0.0898, places=3)   # 10 km south
+        self.assertEqual(len(impl.corridor([[[lon - 0.5, lat], [lon + 0.5, lat]]], 20000.0)), 1)
+        self.globe.add_object(corridor, "corridor")
+        image = self.settle()
+        self.assertEqual(image.pixelColor(image.width() // 2, image.height() // 2).name(),
+                         "#ff0000")
+        self.assertEqual(self.globe.object_at(*CENTRE), ("corridor", -1))
+        self.globe.remove_object_id("corridor")
+
+        sphere = impl.SphereItem(lon, lat, 20000.0, radius=15000.0, fill_colour="#ff00ff00")
+        self.assertEqual(len(impl.map_outline(sphere)), 1)
+        self.globe.add_object(sphere, "sphere")
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE), ("sphere", -1))
+        self.globe.remove_object_id("sphere")
+
+        # Up from the ground, aimed by a direction (ECEF: straight up at the apex)
+        up = (math.cos(math.radians(lat)) * math.cos(math.radians(lon)),
+              math.cos(math.radians(lat)) * math.sin(math.radians(lon)),
+              math.sin(math.radians(lat)))
+        cone = impl.ConeItem(lon, lat, shape="rectangle", half_angles=(30.0, 20.0),
+                             range=30000.0, direction=up)
+        self.assertEqual(cone.half_angles, [30.0, 20.0])
+        self.globe.add_object(cone, "cone")
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE), ("cone", -1))
+
+        with self.assertRaises(ValueError):
+            impl.ConeItem(lon, lat, target=(lon, lat + 1.0), direction=up)
+        with self.assertRaises(ValueError):
+            impl.SphereItem(lon, lat, radii=(1.0, 2.0))
+        with self.assertRaises(ValueError):
+            impl.ShapeItem([[[lon, lat], [lon + 1.0, lat]]], corridor_width=10.0, corners="odd")
+        # Changed after it was made, an item is checked again when it is added
+        cone.shape = "triangle"
+        with self.assertRaises(ValueError):
+            self.globe.add_object(cone, "cone")
+
+    def test_images_and_grids(self):
+        impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
+        with tempfile.TemporaryDirectory() as folder:
+            picture = QImage(64, 64, QImage.Format.Format_ARGB32)
+            picture.fill(QColor(0, 255, 0))
+            path = os.path.join(folder, "a picture.png")
+            self.assertTrue(picture.save(path))
+            item = impl.ImageItem(path, box=(lon - 0.2, lat - 0.1, lon + 0.2, lat + 0.1),
+                                  alt=20000.0)
+            self.globe.add_object(item, "image")
+            image = self.settle()
+            self.assertEqual(image.pixelColor(image.width() // 2, image.height() // 2).name(),
+                             "#00ff00")
+            self.assertEqual(self.globe.object_at(*CENTRE)[0], "image")
+            self.globe.remove_object_id("image")
+        with self.assertRaises(ValueError):
+            impl.ImageItem("a.png")                       # neither a box nor corners
+
+        # 3 x 3 cells round the view's centre; the middle one is cell 4
+        frame = impl.LonLatFrame(lon - 0.5, lat + 0.1, 0.5, -0.1)
+        grid = impl.GridItem(frame, [[0.1, 0.1, 0.1], [0.1, 0.9, None], [0.1, 0.1, 0.1]],
+                             ["#0000ff", "#ffff00"])
+        self.assertEqual((grid.rows, grid.cols), (3, 3))
+        self.assertTrue(math.isnan(grid.levels[1][2]))
+        self.assertEqual(impl.map_outline(grid), [])
+        self.globe.add_object(grid, "grid")
+        image = self.settle()
+        self.assertEqual(image.pixelColor(image.width() // 2, image.height() // 2).name(),
+                         "#ffff00")
+        self.assertEqual(self.globe.object_at(*CENTRE), ("grid", 4))
+        with self.assertRaises(ValueError):
+            impl.GridItem(frame, [0.1, 0.2, 0.3], ["#0000ff"])        # not rows x cols
+        with self.assertRaises(ValueError):
+            impl.GridItem(impl.LonLatFrame(0.0, 0.0, 0.0, 1.0), [[0.5]], ["#0000ff"])
+
+    def test_models(self):
+        impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "box.glb")
+            with open(path, "wb") as file:
+                file.write(red_box_glb())
+            item = impl.ModelItem(path, lon, lat, minimum_pixel_size=100.0,
+                                  nodes={"box": {"heading": 45.0},
+                                         "none": impl.NodeMove(offset=(1.0, 0.0, 0.0))})
+            self.assertEqual(item.nodes["box"].heading, 45.0)
+            self.assertEqual(item.nodes["none"].offset, [1.0, 0.0, 0.0])
+            self.globe.add_object(item, "model")
+            image = self.settle()
+            self.assertFalse(is_loading(self.globe))
+            centre = image.pixelColor(image.width() // 2, image.height() // 2)
+            self.assertGreater(centre.red(), 150)
+            self.assertLess(centre.green(), 60)
+            self.assertEqual(self.globe.object_at(*CENTRE), ("model", 0))
+
+            # A file that is not there: nothing drawn, and no loading left
+            self.globe.add_object(impl.ModelItem(os.path.join(folder, "missing.glb"), lon, lat,
+                                                 minimum_pixel_size=100.0), "model")
+            self.settle()
+            self.assertFalse(is_loading(self.globe))
+            self.assertEqual(self.globe.object_at(*CENTRE)[0], "")
+        with self.assertRaises(ValueError):
+            impl.ModelItem("box.glb", lon, lat, nodes={"box": {"yaw": 1.0}})
+        with self.assertRaises(ValueError):
+            impl.ModelItem("box.glb", lon, lat, scale=0.0)
+
+    # Terrain and vertical exaggeration. A package of heights made here (a plateau 5000 m
+    # high), so that nothing is downloaded.
+    def test_terrain_and_exaggeration(self):
+        import mapglobe.heights as mh
+        tests = os.path.dirname(os.path.abspath(__file__))
+        if tests not in sys.path:
+            sys.path.insert(0, tests)
+        from test_height_layer import make_coverage_gpkg, png_grey16
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # the view holds
+        self.addCleanup(folder.cleanup)                                    # the file open
+        path = os.path.join(folder.name, "plateau.gpkg")
+        make_coverage_gpkg(path)
+        plateau = png_grey16(4, [10200] * 16)                     # 10200 x 0.5 - 100 m
+        with sqlite3.connect(path) as db:
+            db.execute("UPDATE dem SET tile_data = ?", (plateau,))
+            for column, row in ((0, 0), (0, 1), (1, 1)):          # all of zoom 1's tiles
+                db.execute("INSERT INTO dem (zoom_level, tile_column, tile_row, tile_data) "
+                           "VALUES (1, ?, ?, ?)", (column, row, plateau))
+        db.close()
+
+        def camera_height():
+            self.globe.render_image()
+            for _ in range(600):
+                if not self.globe.is_busy():
+                    break
+                app.processEvents()
+                QThread.msleep(5)
+                self.globe.render_image()
+            self.globe.render_image()
+            return self.globe.view_state()["height"]
+
+        self.assertEqual(self.globe.height_sources(), ["aws_terrarium"])      # the bundled
+        self.assertFalse(self.globe.terrain())
+        self.globe.set_height_sources([mh.package_source(path)])
+        self.assertEqual(self.globe.height_sources(), ["dem"])
+        self.globe.set_height_sources([path])                                 # a path will do
+        self.assertEqual(self.globe.height_sources(), ["dem"])
+        with self.assertRaises(ValueError):
+            self.globe.set_height_sources([path, path])                       # two of a name
+        with self.assertRaises(TypeError):
+            self.globe.set_height_sources([42])
+
+        # The camera 1000 m up; with the terrain on, it stays above the plateau
+        self.globe.apply_view_state({"lon": VIEW["lon"], "lat": VIEW["lat"], "height": 1000.0,
+                                     "heading": 0.0, "tilt": 0.0})
+        self.assertAlmostEqual(camera_height(), 1000.0, delta=1.0)
+        self.globe.set_terrain(True)
+        self.assertTrue(self.globe.terrain())
+        self.assertGreater(camera_height(), 5000.0)
+        self.assertEqual(self.globe.vertical_exaggeration(), 1.0)
+        self.globe.set_vertical_exaggeration(2.0)
+        self.assertEqual(self.globe.vertical_exaggeration(), 2.0)
+        self.assertGreater(camera_height(), 10000.0)
+        with self.assertRaises(ValueError):
+            self.globe.set_vertical_exaggeration(0.0)
+        self.globe.set_terrain(False)
+        self.assertEqual(self.globe.load_heights(), ["aws_terrarium"])
+        with self.assertRaises(RuntimeError):
+            self.globe.load_heights(heights_file=os.path.join(folder.name, "none.json"))
+
+
+def red_box_glb():
+    """A glTF binary file: a red box 10 m wide and high, its base at the origin, in node
+    "box" (double-sided; normals left to the reader)."""
+    corners = [(x, y, z) for x in (-5.0, 5.0) for y in (0.0, 10.0) for z in (-5.0, 5.0)]
+    faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    indices = [i for a, b, c, d in faces for i in (a, b, c, a, c, d)]
+    data = (b"".join(struct.pack("<3f", *p) for p in corners)
+            + struct.pack("<%dH" % len(indices), *indices))
+    document = {
+        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "box", "mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1,
+                                    "material": 0}]}],
+        "materials": [{"doubleSided": True,
+                       "pbrMetallicRoughness": {"baseColorFactor": [1, 0, 0, 1],
+                                                "metallicFactor": 0}}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 8, "type": "VEC3",
+             "min": [-5, 0, -5], "max": [5, 10, 5]},
+            {"bufferView": 1, "componentType": 5123, "count": len(indices), "type": "SCALAR"}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 96},
+                        {"buffer": 0, "byteOffset": 96, "byteLength": 2 * len(indices)}],
+        "buffers": [{"byteLength": len(data)}]}
+    text = json.dumps(document).encode("utf-8")
+    text += b" " * (-len(text) % 4)
+    data += b"\0" * (-len(data) % 4)
+    length = 12 + 8 + len(text) + 8 + len(data)
+    return (struct.pack("<4sII", b"glTF", 2, length)
+            + struct.pack("<I4s", len(text), b"JSON") + text
+            + struct.pack("<I4s", len(data), b"BIN\0") + data)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,1768 @@
+{
+ "description": "Input on the camera controller over time (seconds), and after each event: the camera [lon, lat, height, heading, tilt], what the call returned, how often the camera changed, the listener's other calls, and whether it still animates.",
+ "kind": "gestures",
+ "tolerance": {
+  "rel": 1e-07,
+  "abs": 1e-06
+ },
+ "cases": [
+  {
+   "name": "pan west, then inertia",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 16.0,
+    "lat": 66.0,
+    "height": 2000000.0,
+    "heading": 0.0,
+    "tilt": 0.0
+   },
+   "events": [
+    ["press",450,300,1,0,1.0],
+    ["move",435.0,300.0,1.0166666666666666],
+    ["move",420.0,300.0,1.0333333333333332],
+    ["move",405.0,300.0,1.0499999999999998],
+    ["move",390.0,300.0,1.0666666666666664],
+    ["move",375.0,300.0,1.083333333333333],
+    ["move",360.0,300.0,1.0999999999999996],
+    ["move",345.0,300.0,1.1166666666666663],
+    ["move",330.0,300.0,1.1333333333333329],
+    ["move",315.0,300.0,1.1499999999999995],
+    ["move",300.0,300.0,1.166666666666666],
+    ["release",300,300,1,1.1833333333333327],
+    ["run",1.1833333333333327,3.0]
+   ],
+   "outputs": [
+    {
+     "camera": [16.0,66.0,2000000.0,0.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.8016153776,65.9979185663,2000000.0,0.73148900223,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [17.6032448077,65.9916724891,2000000.0,1.46296690212,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [18.404902637,65.9812564322,2000000.0,2.19442283448,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [19.206603802,65.9666614756,2000000.0,2.92584640275,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [20.0083641267,65.9478750752,2000000.0,3.65722791528,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [20.8102006237,65.924881007,2000000.0,4.38855862402,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [21.6121318008,65.8976592934,2000000.0,5.11983096641,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [22.4141779728,65.8661861126,2000000.0,5.85103881144,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [23.2163615816,65.8304336892,2000000.0,6.58217771087,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [24.0187075252,65.7903701657,2000000.0,7.31324515653,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [24.0187075252,65.7903701657,2000000.0,7.31324515653,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [39.9043878396,64.0350884208,2000000.0,21.7053679993,0.0],
+     "result": 83,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "pan north-up",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 16.0,
+    "lat": 66.0,
+    "height": 2000000.0,
+    "heading": 0.0,
+    "tilt": 0.0
+   },
+   "events": [
+    ["press",450,300,1,0,1.0],
+    ["move",462.5,310.0,1.0166666666666666],
+    ["move",475.0,320.0,1.0333333333333332],
+    ["move",487.5,330.0,1.0499999999999998],
+    ["move",500.0,340.0,1.0666666666666664],
+    ["move",512.5,350.0,1.083333333333333],
+    ["move",525.0,360.0,1.0999999999999996],
+    ["move",537.5,370.0,1.1166666666666663],
+    ["move",550.0,380.0,1.1333333333333329],
+    ["move",562.5,390.0,1.1499999999999995],
+    ["move",575.0,400.0,1.166666666666666],
+    ["move",587.5,410.0,1.1833333333333327],
+    ["move",600.0,420.0,1.1999999999999993],
+    ["release",600,420,1,1.216666666666666],
+    ["run",1.216666666666666,3.0]
+   ],
+   "options": {
+    "keep_north": true
+   },
+   "outputs": [
+    {
+     "camera": [16.0,66.0,2000000.0,0.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.3318298557,66.2190576675,2000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [14.6633432317,66.4410989585,2000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [13.9941972721,66.6662323661,2000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [13.3240608712,66.8945676063,2000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [12.6531006745,67.126293832,2000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [11.9800860163,67.3614057896,2000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [11.3050695631,67.6000907351,2000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [10.6277014638,67.842487518,2000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [9.94762412932,68.0887434924,2000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [9.26447094278,68.3390151228,2000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [8.57786488985,68.5934686561,2000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.88741709643,68.8522808666,2000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.88741709643,68.8522808666,2000000.0,0.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [-10.7513647736,73.3999321694,2000000.0,0.0,0.0],
+     "result": 83,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "pan across the pole",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 0.0,
+    "lat": 85.0,
+    "height": 3000000.0,
+    "heading": 0.0,
+    "tilt": 0.0
+   },
+   "events": [
+    ["press",450,300,1,0,1.0],
+    ["move",450.0,321.6666666666667,1.0166666666666666],
+    ["move",450.0,343.3333333333333,1.0333333333333332],
+    ["move",450.0,365.0,1.0499999999999998],
+    ["move",450.0,386.66666666666663,1.0666666666666664],
+    ["move",450.0,408.33333333333337,1.083333333333333],
+    ["move",450.0,430.0,1.0999999999999996],
+    ["move",450.0,451.6666666666667,1.1166666666666663],
+    ["move",450.0,473.3333333333333,1.1333333333333329],
+    ["move",450.0,495.0,1.1499999999999995],
+    ["move",450.0,516.6666666666667,1.166666666666666],
+    ["move",450.0,538.3333333333333,1.1833333333333327],
+    ["move",450.0,560.0,1.1999999999999993],
+    ["release",450,560,1,1.216666666666666],
+    ["run",1.216666666666666,3.0]
+   ],
+   "outputs": [
+    {
+     "camera": [0.0,85.0,3000000.0,0.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [0.0,85.7062174354,3000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [0.0,86.413216666,3000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [0.0,87.1218008935,3000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [0.0,87.8327858036,3000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [0.0,88.5470061917,3000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [0.0,89.2653229979,3000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [0.0,89.988630916,3000000.0,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [-180.0,89.2821332357,3000000.0,180.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [-180.0,88.5459811589,3000000.0,180.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [-180.0,87.8018624661,3000000.0,180.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [-180.0,87.0486524867,3000000.0,180.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [-180.0,86.2851380743,3000000.0,180.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [-180.0,86.2851380743,3000000.0,180.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [-180.0,70.6379548973,3000000.0,180.0,0.0],
+     "result": 83,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "pan without inertia",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 16.0,
+    "lat": 66.0,
+    "height": 2000000.0,
+    "heading": 0.0,
+    "tilt": 0.0
+   },
+   "events": [
+    ["press",450,300,1,0,1.0],
+    ["move",452.5,302.5,1.0166666666666666],
+    ["move",455.0,305.0,1.0333333333333332],
+    ["move",457.5,307.5,1.0499999999999998],
+    ["move",460.0,310.0,1.0666666666666664],
+    ["move",462.5,312.5,1.083333333333333],
+    ["move",465.0,315.0,1.0999999999999996],
+    ["move",467.5,317.5,1.1166666666666663],
+    ["move",470.0,320.0,1.1333333333333329],
+    ["release",470,320,1,1.1499999999999995],
+    ["tick",1.3499999999999994]
+   ],
+   "options": {
+    "inertia": false
+   },
+   "outputs": [
+    {
+     "camera": [16.0,66.0,2000000.0,0.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.8661126732,66.0543435214,2000000.0,359.877798533,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.731651544,66.1085712725,2000000.0,359.7550211,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.5966113302,66.1626834849,2000000.0,359.631662651,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.4609867032,66.2166803755,2000000.0,359.507718093,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.3247722873,66.2705621467,2000000.0,359.383182283,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.1879626592,66.3243289866,2000000.0,359.25805003,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.0505523472,66.3779810685,2000000.0,359.132316097,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [14.9125358307,66.4315185514,2000000.0,359.005975195,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [14.9125358307,66.4315185514,2000000.0,359.005975195,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [14.9125358307,66.4315185514,2000000.0,359.005975195,0.0],
+     "result": false,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "fling",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 16.0,
+    "lat": 66.0,
+    "height": 2000000.0,
+    "heading": 0.0,
+    "tilt": 0.0
+   },
+   "events": [
+    ["press",450,300,1,0,1.0],
+    ["move",525.0,300.0,1.0166666666666666],
+    ["move",600.0,300.0,1.0333333333333332],
+    ["move",675.0,300.0,1.0499999999999998],
+    ["move",750.0,300.0,1.0666666666666664],
+    ["move",825.0,300.0,1.083333333333333],
+    ["move",900.0,300.0,1.0999999999999996],
+    ["release",900,300,1,1.1166666666666663],
+    ["run",1.1166666666666663,5.0]
+   ],
+   "outputs": [
+    {
+     "camera": [16.0,66.0,2000000.0,0.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [11.9916358686,65.947875105,2000000.0,356.342773126,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.98129243149,65.7903703042,2000000.0,352.686757238,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [3.96604027236,65.5239649207,2000000.0,349.032411333,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [-0.059055270736,65.1423263558,2000000.0,345.378619905,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [-4.10224098789,64.6354926465,2000000.0,341.721697336,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [-8.17688830953,63.9884281983,2000000.0,338.054041269,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [-8.17688830953,63.9884281983,2000000.0,338.054041269,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [-53.1074046652,38.72383853,2000000.0,301.487555148,0.0],
+     "result": 83,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "pan from the globe into the sky",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 16.0,
+    "lat": 66.0,
+    "height": 20000000.0,
+    "heading": 0.0,
+    "tilt": 0.0
+   },
+   "events": [
+    ["press",450,300,1,0,1.0],
+    ["move",450.0,271.0,1.0166666666666666],
+    ["move",450.0,242.0,1.0333333333333332],
+    ["move",450.0,213.0,1.0499999999999998],
+    ["move",450.0,184.0,1.0666666666666664],
+    ["move",450.0,155.0,1.083333333333333],
+    ["move",450.0,126.0,1.0999999999999996],
+    ["move",450.0,97.0,1.1166666666666663],
+    ["move",450.0,68.0,1.1333333333333329],
+    ["move",450.0,39.0,1.1499999999999995],
+    ["move",450.0,10.0,1.166666666666666],
+    ["release",450,10,1,1.1833333333333327]
+   ],
+   "outputs": [
+    {
+     "camera": [16.0,66.0,20000000.0,0.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,59.6613953495,20000000.0,360.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,53.1588545321,20000000.0,360.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,46.2995258625,20000000.0,360.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,38.8001095179,20000000.0,360.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,30.1470091478,20000000.0,360.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,19.0697697663,20000000.0,360.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,-3.1186328695,20000000.0,360.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,-3.1186328695,20000000.0,360.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,-3.1186328695,20000000.0,360.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,-3.1186328695,20000000.0,360.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,-3.1186328695,20000000.0,360.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "pan low and tilted",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 7.0,
+    "lat": 46.0,
+    "height": 2000.0,
+    "heading": 20.0,
+    "tilt": 70.0
+   },
+   "events": [
+    ["press",450,500,1,0,1.0],
+    ["move",448.0,492.0,1.0166666666666666],
+    ["move",446.0,484.0,1.0333333333333332],
+    ["move",444.0,476.0,1.0499999999999998],
+    ["move",442.0,468.0,1.0666666666666664],
+    ["move",440.0,460.0,1.083333333333333],
+    ["move",438.0,452.0,1.0999999999999996],
+    ["move",436.0,444.0,1.1166666666666663],
+    ["move",434.0,436.0,1.1333333333333329],
+    ["move",432.0,428.0,1.1499999999999995],
+    ["move",430.0,420.0,1.166666666666666],
+    ["release",430,420,1,1.1833333333333327],
+    ["run",1.1833333333333327,3.0]
+   ],
+   "outputs": [
+    {
+     "camera": [7.0,46.0,2000.0,20.0,70.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.99983664749,45.9994595471,2000.0,19.9998829136,70.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.99966788899,45.998901203,2000.0,19.9997619534,70.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.9994934515,45.9983240637,2000.0,19.999636924,70.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.99931304326,45.9977271634,2000.0,19.9995076163,70.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.99912635218,45.9971094688,2000.0,19.9993738067,70.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.99893304399,45.9964698734,2000.0,19.9992352558,70.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.9987327603,45.9958071903,2000.0,19.9990917069,70.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.99852511632,45.9951201458,2000.0,19.9989428844,70.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.99830969841,45.99440737,2000.0,19.998788492,70.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.99808606132,45.9936673889,2000.0,19.9986282108,70.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.99808606132,45.9936673889,2000.0,19.9986282108,70.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [6.99377432556,45.9793967174,2000.0,19.9955374002,70.0],
+     "result": 83,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "shift-drag orbits",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 16.0,
+    "lat": 66.0,
+    "height": 2000000.0,
+    "heading": 0.0,
+    "tilt": 0.0
+   },
+   "events": [
+    ["press",450,300,1,1,1.0],
+    ["move",460.0,295.0,1.0166666666666666],
+    ["move",470.0,290.0,1.0333333333333332],
+    ["move",480.0,285.0,1.0499999999999998],
+    ["move",490.0,280.0,1.0666666666666664],
+    ["move",500.0,275.0,1.083333333333333],
+    ["move",510.0,270.0,1.0999999999999996],
+    ["move",520.0,265.0,1.1166666666666663],
+    ["move",530.0,260.0,1.1333333333333329],
+    ["move",540.0,255.0,1.1499999999999995],
+    ["move",550.0,250.0,1.166666666666666],
+    ["release",550,250,1,1.1833333333333327]
+   ],
+   "outputs": [
+    {
+     "camera": [16.0,66.0,2000000.0,0.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.9847773398,65.8213010172,1999869.50468,1.98610305512,0.571193034471],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.9395664463,65.6432538156,1999478.02937,3.94486767527,1.14239619091],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.8650892126,65.4664959607,1998825.60454,5.87700818741,1.71362279555],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.762109011,65.2916455749,1997912.28002,7.78327354636,2.28488618516],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.6314228232,65.1193009756,1996738.12501,9.66443945607,2.85619970046],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.4738542112,64.9500404486,1995303.22811,11.521301346,3.42757667967],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.2902470915,64.7844221346,1993607.69737,13.3546681673,3.99903045219],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.0814602713,64.6229840102,1991651.66034,15.1653569649,4.57057433257],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [14.8483626943,64.4662439487,1989435.26417,16.9541881761,5.14222161471],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [14.5918293454,64.3146998442,1986958.67567,18.7219816045,5.71398556641],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [14.5918293454,64.3146998442,1986958.67567,18.7219816045,5.71398556641],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "middle-drag orbits",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 7.0,
+    "lat": 46.0,
+    "height": 2000.0,
+    "heading": 20.0,
+    "tilt": 70.0
+   },
+   "events": [
+    ["press",450,300,4,0,1.0],
+    ["move",440.0,308.0,1.0166666666666666],
+    ["move",430.0,316.0,1.0333333333333332],
+    ["move",420.0,324.0,1.0499999999999998],
+    ["move",410.0,332.0,1.0666666666666664],
+    ["move",400.0,340.0,1.083333333333333],
+    ["move",390.0,348.0,1.0999999999999996],
+    ["move",380.0,356.0,1.1166666666666663],
+    ["move",370.0,364.0,1.1333333333333329],
+    ["move",360.0,372.0,1.1499999999999995],
+    ["move",350.0,380.0,1.166666666666666],
+    ["release",350,380,4,1.1833333333333327]
+   ],
+   "outputs": [
+    {
+     "camera": [7.0,46.0,2000.0,20.0,70.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.00251593533,45.9998065231,2114.77548074,18.0018105492,68.8003844354],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.00502994288,45.9996989464,2228.6226141,16.0036196952,67.6007907491],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.00753539939,45.9996769307,2341.49151384,14.0054226759,66.4012187716],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.01002572171,45.999739882,2453.3327252,12.0072147576,65.201668321],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.01249438699,45.999886954,2564.09724647,10.0089912505,64.0021392034],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.01493495265,46.0001170504,2673.73655046,8.01074752188,62.8026312126],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.01734107606,46.0004288288,2782.20260558,6.01247901118,61.6031441303],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.01970653404,46.0008207047,2889.44789687,4.0141812434,60.4036777262],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.02202524183,46.0012908567,2995.42544666,2.01584984294,59.2042317584],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.02429127173,46.0018372323,3100.08883512,0.0174805469205,58.0048059731],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.02429127173,46.0018372323,3100.08883512,0.0174805469205,58.0048059731],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "ctrl-drag looks around",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 7.0,
+    "lat": 46.0,
+    "height": 2000.0,
+    "heading": 20.0,
+    "tilt": 70.0
+   },
+   "events": [
+    ["press",450,300,1,2,1.0],
+    ["move",455.0,303.0,1.0166666666666666],
+    ["move",460.0,306.0,1.0333333333333332],
+    ["move",465.0,309.0,1.0499999999999998],
+    ["move",470.0,312.0,1.0666666666666664],
+    ["move",475.0,315.0,1.083333333333333],
+    ["move",480.0,318.0,1.0999999999999996],
+    ["move",485.0,321.0,1.1166666666666663],
+    ["move",490.0,324.0,1.1333333333333329],
+    ["move",495.0,327.0,1.1499999999999995],
+    ["move",500.0,330.0,1.166666666666666],
+    ["release",500,330,1,1.1833333333333327]
+   ],
+   "outputs": [
+    {
+     "camera": [7.0,46.0,2000.0,20.0,70.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.0,46.0,2000.0,19.6666666667,70.2],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.0,46.0,2000.0,19.3333333333,70.4],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.0,46.0,2000.0,19.0,70.6],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.0,46.0,2000.0,18.6666666667,70.8],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.0,46.0,2000.0,18.3333333333,71.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.0,46.0,2000.0,18.0,71.2],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.0,46.0,2000.0,17.6666666667,71.4],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.0,46.0,2000.0,17.3333333333,71.6],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.0,46.0,2000.0,17.0,71.8],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.0,46.0,2000.0,16.6666666667,72.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.0,46.0,2000.0,16.6666666667,72.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "right-drag zooms in",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 16.0,
+    "lat": 66.0,
+    "height": 2000000.0,
+    "heading": 0.0,
+    "tilt": 0.0
+   },
+   "events": [
+    ["press",450,300,2,0,1.0],
+    ["move",450.0,290.0,1.0166666666666666],
+    ["move",450.0,280.0,1.0333333333333332],
+    ["move",450.0,270.0,1.0499999999999998],
+    ["move",450.0,260.0,1.0666666666666664],
+    ["move",450.0,250.0,1.083333333333333],
+    ["move",450.0,240.0,1.0999999999999996],
+    ["move",450.0,230.0,1.1166666666666663],
+    ["move",450.0,220.0,1.1333333333333329],
+    ["move",450.0,210.0,1.1499999999999995],
+    ["move",450.0,200.0,1.166666666666666],
+    ["release",450,200,2,1.1833333333333327]
+   ],
+   "outputs": [
+    {
+     "camera": [16.0,66.0,2000000.0,0.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,66.0,1809674.83607,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,66.0,1637461.50616,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,66.0,1481636.44136,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,66.0,1340640.09207,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,66.0,1213061.31943,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,66.0,1097623.27219,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,66.0,993170.607583,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,66.0,898657.928234,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,66.0,813139.319481,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,66.0,735758.882343,0.0,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.0,66.0,735758.882343,0.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "clicks and the context menu",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 16.0,
+    "lat": 66.0,
+    "height": 2000000.0,
+    "heading": 0.0,
+    "tilt": 0.0
+   },
+   "events": [
+    ["press",300,200,1,0,1.0],
+    ["move",302,201,1.02],
+    ["release",302,201,1,1.04],
+    ["press",310,220,2,0,2.0],
+    ["release",310,220,2,2.1],
+    ["press",100,100,1,0,3.0],
+    ["move",120,100,3.02],
+    ["release",120,100,1,3.04],
+    ["run",3.04,2.0]
+   ],
+   "outputs": [
+    {
+     "camera": [16.0,66.0,2000000.0,0.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.8904864442,66.0223646219,2000000.0,359.899634893,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.8904864442,66.0223646219,2000000.0,359.899634893,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [
+      ["clicked",302,201]
+     ],
+     "animating": true
+    },
+    {
+     "camera": [15.8904864442,66.0223646219,2000000.0,359.899634893,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [15.8904864442,66.0223646219,2000000.0,359.899634893,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [
+      ["context_menu",310,220]
+     ],
+     "animating": false
+    },
+    {
+     "camera": [15.8904864442,66.0223646219,2000000.0,359.899634893,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [14.7032467961,66.0378191301,2000000.0,358.780019408,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [14.7032467961,66.0378191301,2000000.0,358.780019408,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [-5.59588396621,64.8462558009,2000000.0,340.299021683,0.0],
+     "result": 83,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "double-click zooms in, right double-click out",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 16.0,
+    "lat": 66.0,
+    "height": 2000000.0,
+    "heading": 0.0,
+    "tilt": 0.0
+   },
+   "events": [
+    ["double_click",500,250,1,1.0],
+    ["release",500,250,1,1.01],
+    ["run",1.01,2.0],
+    ["double_click",450,300,2,4.0],
+    ["run",4.0,2.0],
+    ["double_click",450,5,1,7.0]
+   ],
+   "outputs": [
+    {
+     "camera": [16.0,66.0,2000000.0,0.0,0.0],
+     "result": null,
+     "changed": 1,
+     "events": [
+      ["double_clicked",500,250]
+     ],
+     "animating": true
+    },
+    {
+     "camera": [16.0,66.0,2000000.0,0.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [18.793152849,67.0650127169,1004831.45569,360.0,8.53773646252e-07],
+     "result": 42,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [18.793152849,67.0650127169,1004831.45569,360.0,8.53773646252e-07],
+     "result": null,
+     "changed": 1,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [18.793152849,67.0650128512,2009662.91137,0.0,0.0],
+     "result": 37,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [18.793152849,67.0650128512,2009662.91137,0.0,0.0],
+     "result": null,
+     "changed": 1,
+     "events": [
+      ["double_clicked",450,5]
+     ],
+     "animating": true
+    }
+   ]
+  },
+  {
+   "name": "double-click without zoom",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 16.0,
+    "lat": 66.0,
+    "height": 2000000.0,
+    "heading": 0.0,
+    "tilt": 0.0
+   },
+   "events": [
+    ["double_click",500,250,1,1.0],
+    ["run",1.0,2.0]
+   ],
+   "options": {
+    "double_click_zoom": false
+   },
+   "outputs": [
+    {
+     "camera": [16.0,66.0,2000000.0,0.0,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [
+      ["double_clicked",500,250]
+     ],
+     "animating": false
+    },
+    {
+     "camera": [16.0,66.0,2000000.0,0.0,0.0],
+     "result": 0,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "wheel zoom in and out",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 16.0,
+    "lat": 66.0,
+    "height": 2000000.0,
+    "heading": 0.0,
+    "tilt": 0.0
+   },
+   "events": [
+    ["wheel",600,200,120,0,1.0],
+    ["wheel",600,200,240,0,1.05],
+    ["run",1.05,3.0],
+    ["wheel",200,400,-360,0,5.0],
+    ["tick",5.02],
+    ["tick",5.05],
+    ["run",5.05,3.0],
+    ["wheel",450,300,240,1,9.0]
+   ],
+   "outputs": [
+    {
+     "camera": [16.0,66.0,2000000.0,0.0,0.0],
+     "result": null,
+     "changed": 1,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [16.0,66.0,2000000.0,0.0,0.0],
+     "result": null,
+     "changed": 1,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [21.063562573,67.2271579745,813139.319481,4.64337843134,0.0],
+     "result": 22,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [21.063562573,67.2271579745,813139.319481,4.64337843134,0.0],
+     "result": null,
+     "changed": 1,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [22.5305909141,67.3948281077,1011494.12055,5.99552913061,0.0],
+     "result": true,
+     "changed": 0,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [24.8839196082,67.6316910105,1322685.23462,8.16783411326,0.0],
+     "result": true,
+     "changed": 0,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [30.2078595815,68.0294880077,2000000.0,13.094003412,0.0],
+     "result": 20,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [28.8990394453,65.7065986602,1976826.32141,11.8901454555,7.62102031455],
+     "result": null,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "keys",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 7.0,
+    "lat": 46.0,
+    "height": 2000.0,
+    "heading": 20.0,
+    "tilt": 70.0
+   },
+   "events": [
+    ["key","Left",0,1.0],
+    ["key","Up",0,1.1],
+    ["key","Right",1,1.2],
+    ["key","Down",1,1.3],
+    ["key","Up",2,1.4],
+    ["key","Left",2,1.5],
+    ["key","Plus",0,1.6],
+    ["run",1.6,2.0],
+    ["key","Minus",0,4.0],
+    ["key","PageDown",0,4.01],
+    ["run",4.01,2.0],
+    ["key","N",0,7.0],
+    ["run",7.0,2.0],
+    ["key","U",0,10.0],
+    ["run",10.0,2.0],
+    ["key","Q",0,13.0],
+    ["key","R",0,13.5],
+    ["tick",13.6],
+    ["key","Escape",0,13.7]
+   ],
+   "outputs": [
+    {
+     "camera": [6.99483893413,46.0013089785,2000.0,19.9962994713,70.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.99671720456,46.0049057689,2000.0,19.9976462635,70.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.98549544289,46.008551079,1999.99897629,29.9895693803,70.0000213217],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.98675637155,46.010073494,2471.86806768,29.9904765588,65.0017776558],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.98675637155,46.010073494,2471.86806768,29.9904765588,70.0017776558],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.98675637155,46.010073494,2471.86806768,24.9904765588,70.0017776558],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.98675637155,46.010073494,2471.86806768,24.9904765588,70.0017776558],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [7.00137426295,46.0319164285,1499.26376981,25.0009613196,70.0017776558],
+     "result": 20,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.00137426295,46.0319164285,1499.26376981,25.0009613196,70.0017776558],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [7.00137426295,46.0319164285,1499.26376981,25.0009613196,70.0017776558],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [6.96264357116,45.9740009545,4075.42146154,24.9731900189,70.0017776558],
+     "result": 23,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [6.96264357116,45.9740009545,4075.42146154,24.9731900189,70.0017776558],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [7.02389702125,45.964542351,4075.42718869,360.0,70.0017192008],
+     "result": 37,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.02389702125,45.964542351,4075.42718869,360.0,70.0017192008],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [7.02389702125,46.0655339514,11945.6624034,1.59027734073e-15,0.0],
+     "result": 36,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.02389702125,46.0655339514,11945.6624034,1.59027734073e-15,0.0],
+     "result": false,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [7.02389702125,46.0655339514,11945.6624034,1.59027734073e-15,0.0],
+     "result": true,
+     "changed": 1,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [7.02389702125,46.0655339514,11945.6624034,7.95138670366e-16,0.0],
+     "result": true,
+     "changed": 0,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [7.02389702125,46.0655339514,11945.6624034,7.95138670366e-16,0.0],
+     "result": true,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    }
+   ]
+  },
+  {
+   "name": "a press stops a flight",
+   "viewport": [900,600,1.0],
+   "state": {
+    "lon": 16.0,
+    "lat": 66.0,
+    "height": 2000000.0,
+    "heading": 0.0,
+    "tilt": 0.0
+   },
+   "events": [
+    ["double_click",500,250,1,1.0],
+    ["tick",1.1],
+    ["tick",1.2],
+    ["press",450,300,1,0,1.25],
+    ["release",450,300,1,1.3]
+   ],
+   "outputs": [
+    {
+     "camera": [16.0,66.0,2000000.0,0.0,0.0],
+     "result": null,
+     "changed": 1,
+     "events": [
+      ["double_clicked",500,250]
+     ],
+     "animating": true
+    },
+    {
+     "camera": [16.1547227526,66.0589946823,1925177.67042,360.0,0.0],
+     "result": true,
+     "changed": 0,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [16.5537445881,66.2111393872,1744879.99054,3.18055468146e-15,0.0],
+     "result": true,
+     "changed": 0,
+     "events": [],
+     "animating": true
+    },
+    {
+     "camera": [16.5537445881,66.2111393872,1744879.99054,3.18055468146e-15,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [],
+     "animating": false
+    },
+    {
+     "camera": [16.5537445881,66.2111393872,1744879.99054,3.18055468146e-15,0.0],
+     "result": null,
+     "changed": 0,
+     "events": [
+      ["clicked",450,300]
+     ],
+     "animating": false
+    }
+   ]
+  }
+ ]
+}

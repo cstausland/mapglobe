@@ -1,0 +1,120 @@
+name: Release
+
+# Builds the wheels for every supported Python version on Linux (x86-64), Windows (x64) and
+# macOS (Apple silicon), tests them, builds the source distribution, and publishes them on
+# the Python Package Index through its trusted publishing: no password or token is stored
+# here.
+#
+# - Started by hand, it builds and tests only (the default), or publishes on TestPyPI, or
+#   on PyPI.
+# - A tag such as v0.1.0 publishes on PyPI. The tag must match the version in
+#   CMakeLists.txt.
+#
+# Before the first release, PyPI and TestPyPI must each list this repository, this workflow
+# (release.yml) and its environment ("pypi" or "testpypi") as a trusted publisher of the
+# project "mapglobe", and the repository should have those two environments.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Where to publish"
+        type: choice
+        default: none
+        options: [none, testpypi, pypi]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: The tag matches the version
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          version=$(sed -n 's/^ *VERSION \([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' CMakeLists.txt | head -1)
+          if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "The tag ${GITHUB_REF_NAME} does not match the version $version in CMakeLists.txt"
+            exit 1
+          fi
+
+  wheels:
+    name: Wheels (${{ matrix.os }})
+    needs: version
+    if: ${{ !cancelled() && !failure() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Build and test the wheels
+        env:
+          CIBW_BUILD: "cp310-* cp311-* cp312-* cp313-* cp314-* cp315-*"
+        run: |
+          python -m pip install "cibuildwheel>=3,<4"
+          python -m cibuildwheel --output-dir wheelhouse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl
+
+  sdist:
+    name: Source distribution
+    needs: version
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: |
+          python -m pip install build
+          python -m build --sdist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-sdist
+          path: dist/*.tar.gz
+
+  testpypi:
+    name: Publish on TestPyPI
+    needs: [wheels, sdist]
+    if: ${{ !cancelled() && !failure() && github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi' }}
+    runs-on: ubuntu-24.04
+    environment: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: python-*
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  pypi:
+    name: Publish on PyPI
+    needs: [wheels, sdist]
+    if: ${{ !cancelled() && !failure() && (github.event_name == 'push' || inputs.target == 'pypi') }}
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: python-*
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1

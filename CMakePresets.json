@@ -1,0 +1,79 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "MAPGLOBE_BUILD_TESTS": "ON" }
+    },
+    {
+      "name": "msvc",
+      "displayName": "MSVC (Visual Studio)",
+      "description": "Visual Studio generator with MSVC, with the Qt layer if Qt 6.12 for MSVC is in MAPGLOBE_QT_DIR. Windows only.",
+      "inherits": "base",
+      "cacheVariables": { "MAPGLOBE_QT_DIR": "C:/Qt/6.12.1/msvc2022_64" },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "clang",
+      "displayName": "Clang, Ninja, Release",
+      "inherits": "base",
+      "generator": "Ninja",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
+    },
+    {
+      "name": "gcc",
+      "displayName": "GCC, Ninja, Release",
+      "inherits": "base",
+      "generator": "Ninja",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++"
+      }
+    },
+    {
+      "name": "emscripten",
+      "displayName": "Emscripten (WebAssembly), the core only, Release",
+      "description": "Needs the Emscripten SDK that Qt 6.12 uses (5.0.5), with the EMSDK environment variable set (emsdk_env).",
+      "inherits": "base",
+      "generator": "Ninja",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "MAPGLOBE_BUILD_QT": "OFF" }
+    },
+    {
+      "name": "wasm",
+      "displayName": "Qt for WebAssembly: the demo in a browser, Release",
+      "description": "Qt 6.12's single-threaded WebAssembly build, and the Emscripten SDK it uses (5.0.5) with EMSDK set (emsdk_env). Edit the Qt paths for another installation.",
+      "inherits": "base",
+      "generator": "Ninja",
+      "toolchainFile": "C:/Qt/6.12.1/wasm_singlethread/lib/cmake/Qt6/qt.toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "QT_HOST_PATH": "C:/Qt/6.12.1/msvc2022_64",
+        "MAPGLOBE_WASM_EXCEPTIONS": "js",
+        "MAPGLOBE_BUILD_TESTS": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "msvc", "configurePreset": "msvc", "configuration": "Release" },
+    { "name": "clang", "configurePreset": "clang" },
+    { "name": "gcc", "configurePreset": "gcc" },
+    { "name": "emscripten", "configurePreset": "emscripten" },
+    { "name": "wasm", "configurePreset": "wasm" }
+  ],
+  "testPresets": [
+    { "name": "base", "hidden": true, "output": { "outputOnFailure": true } },
+    { "name": "msvc", "inherits": "base", "configurePreset": "msvc", "configuration": "Release" },
+    { "name": "clang", "inherits": "base", "configurePreset": "clang" },
+    { "name": "gcc", "inherits": "base", "configurePreset": "gcc" },
+    { "name": "emscripten", "inherits": "base", "configurePreset": "emscripten" }
+  ]
+}

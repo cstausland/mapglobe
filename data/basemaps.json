@@ -1,0 +1,16 @@
+{
+  "natural_earth": {
+    "title": "Natural Earth I, 1:50m, shaded relief and water (bundled base layer)",
+    "projection": "EPSG:4326",
+    "top_left": [-180.0, 90.0],
+    "resolution_z0": 0.703125,
+    "matrix_size_z0": [2, 1],
+    "tile_size": 256,
+    "min_zoom": 0,
+    "max_zoom": 2,
+    "folder": "natural_earth",
+    "extension": "jpg",
+    "background_color": "#74a3c5",
+    "attribution": "Made with Natural Earth"
+  }
+}

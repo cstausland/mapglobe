@@ -1,0 +1,83 @@
+"""The package mapglobe as a whole: mapglobe and mapglobe.heights load no Qt, the bundled
+data is found, and mapglobe.qt's module takes mapglobe's items and gives back its types.
+The wheels' builds run these (pyproject.toml, [tool.cibuildwheel]); they need no screen.
+
+The package is looked for in build/msvc/python (the C++ build), in MAPGLOBE_PYTHON_PATH, or
+where it is installed. Run: py -3.14 -m unittest discover -s tests/python"""
+
+import os
+import subprocess
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PACKAGE_PATH = os.environ.get("MAPGLOBE_PYTHON_PATH",
+                              os.path.join(HERE, "build", "msvc", "python"))
+
+
+def run(code, **environment):
+    """Runs code in a new Python with the package's path first; its output."""
+    lines = ["import sys", "sys.path.insert(0, %r)" % PACKAGE_PATH] + code
+    out = subprocess.run([sys.executable, "-B", "-c", "\n".join(lines)], capture_output=True,
+                         text=True, env=dict(os.environ, **environment))
+    if out.returncode != 0:
+        raise AssertionError(out.stdout + out.stderr)
+    return out.stdout.strip()
+
+
+QT_LOADED = [
+    "def qt_loaded():",
+    "    if any(m.startswith(('PySide6', 'shiboken6')) for m in sys.modules):",
+    "        return True",
+    "    if sys.platform == 'win32':",
+    "        import ctypes",
+    "        get = ctypes.windll.kernel32.GetModuleHandleW",
+    "        get.restype = ctypes.c_void_p",
+    "        return bool(get('Qt6Core.dll'))",
+    "    if sys.platform.startswith('linux'):",
+    "        with open('/proc/self/maps') as maps:",
+    "            return 'libQt6Core' in maps.read()",
+    "    return False",
+]
+
+
+class PackageTest(unittest.TestCase):
+    def test_no_qt(self):
+        out = run(QT_LOADED + [
+            "import mapglobe, mapglobe.heights",
+            "ring = mapglobe.circle(10.75, 59.91, 5000.0)",
+            "zone = mapglobe.ShapeItem([ring], closed=True, fill_colour='#40c03050')",
+            "assert len(mapglobe.map_outline(zone)) == 1",
+            "assert len(mapglobe.star_catalogue()) == 9096",
+            "height = float(mapglobe.heights.geoid_height(0.0, 0.0))",
+            "assert 10.0 < height < 25.0, height",
+            "print(qt_loaded())",
+        ])
+        self.assertEqual(out, "False")
+
+    def test_version(self):
+        out = run(["import mapglobe", "print(mapglobe.__version__)"])
+        cmake = os.path.join(HERE, "CMakeLists.txt")
+        with open(cmake, encoding="utf-8") as file:
+            self.assertIn("VERSION " + out + "\n", file.read())
+
+    def test_qt_takes_the_items(self):
+        out = run([
+            "from PySide6.QtGui import QGuiApplication",
+            "app = QGuiApplication([])",
+            "import mapglobe, mapglobe.heights, mapglobe.qt",
+            "from mapglobe.qt import _qt",
+            "assert mapglobe.qt.ShapeItem is mapglobe.ShapeItem",
+            "view = _qt.GlobeView()",
+            "view.add_object(mapglobe.ShapeItem([[[16.0, 69.0], [17.0, 69.5]]]), 'line')",
+            "view.add_object(mapglobe.SphereItem(16.0, 69.0, 1000.0, radius=500.0), 'ball')",
+            "view.set_star_catalogue(mapglobe.star_catalogue())",
+            "view.set_height_sources(mapglobe.heights.bundled_sources(), '')",
+            "print(sorted(view.object_ids()), view.height_sources())",
+            "view.shutdown()",
+        ], QT_QPA_PLATFORM="offscreen")
+        self.assertEqual(out, "['ball', 'line'] ['aws_terrarium']")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+/dist/
+
+# Build folders (the CMake presets build into build/<preset>)
+/build/
+
+# Made or downloaded locally, not committed:
+# snapshots and image checks
+/out/
+# local tile pyramids (tools/make_natural_earth_tiles.py)
+/tiles/
+# downloaded source data (Natural Earth zip files)
+/data/natural_earth_src/
+
+# Editor settings (local, may hold personal paths)
+/.vscode/
