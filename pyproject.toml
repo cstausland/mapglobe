@@ -76,6 +76,9 @@ test-command = "python -m unittest discover -v -s {project}/tests/python -p test
 [tool.cibuildwheel.windows]
 before-all = "bash {project}/tools/ci/install_qt.sh windows"
 environment = { MAPGLOBE_QT_DIR = "C:/Qt/6.12.1/msvc2022_64" }
+# No repair: delvewheel would copy Qt's DLLs into the wheel. mapglobe finds them, and the
+# MSVC runtime, in PySide6's folder when it is imported.
+repair-wheel-command = ""
 
 [tool.cibuildwheel.linux]
 archs = ["x86_64"]
