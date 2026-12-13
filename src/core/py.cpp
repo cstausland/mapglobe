@@ -1,7 +1,9 @@
 #include <mapglobe/core/py.hpp>
 
 #include <algorithm>
+#include <cerrno>
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
@@ -14,7 +16,40 @@
 #include <utility>
 #include <vector>
 
+#if defined(__APPLE__)
+#include <locale.h>
+#include <stdlib.h>
+#include <xlocale.h> // strtod_l, newlocale
+#endif
+
 namespace mapglobe::py {
+
+namespace {
+
+/// std::from_chars for a double. Apple's libc++ has it only from macOS 26, so there
+/// strtod_l in the C locale stands in (correctly rounded too, and blind to the process's
+/// locale, as from_chars is). As from_chars: out of range only when the number rounds to
+/// 0 or to infinity, and value unchanged then. The text must end with a '\0' at last.
+std::from_chars_result double_from_chars(const char* first, const char* last, double& value) {
+#if defined(__APPLE__)
+    static const locale_t c_locale = newlocale(LC_ALL_MASK, "C", nullptr);
+    char* end = nullptr;
+    errno = 0;
+    const double parsed = strtod_l(first, &end, c_locale);
+    if (end == first || end > last) {
+        return {first, std::errc::invalid_argument};
+    }
+    if (errno == ERANGE && (parsed == 0.0 || std::isinf(parsed))) {
+        return {end, std::errc::result_out_of_range};
+    }
+    value = parsed;
+    return {end, std::errc()};
+#else
+    return std::from_chars(first, last, value);
+#endif
+}
+
+} // namespace
 
 std::string fixed(double value, int decimals) {
     const int size = std::snprintf(nullptr, 0, "%.*f", decimals, value);
@@ -444,7 +479,7 @@ std::optional<double> parse_float(std::string_view text) {
         return std::nullopt;
     }
     double value = 0.0;
-    const auto result = std::from_chars(clean.data(), clean.data() + clean.size(), value);
+    const auto result = double_from_chars(clean.data(), clean.data() + clean.size(), value);
     if (result.ec == std::errc::result_out_of_range) {
         // Too large is inf, too small is 0, as in Python. The number is 0.d... times ten
         // to the power `magnitude`.

@@ -51,8 +51,11 @@ qt_add_resources(mapglobe_qt "mapglobe_data"
     BASE "${MAPGLOBE_DATA_DIR}"
     FILES ${MAPGLOBE_DATA_FILES})
 # The geoid grid (9 MB): on the desktop only, made into an object file directly. The
-# browser fetches it instead of carrying it in the .wasm.
+# browser fetches it instead of carrying it in the .wasm. Qt compiles that object in an
+# object library of its own, which must be position-independent too, as mapglobe_qt is:
+# the Python package's _qt is a shared module.
 if(NOT EMSCRIPTEN)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
     qt_add_resources(mapglobe_qt "mapglobe_geoid"
         PREFIX "/mapglobe/data"
         BASE "${MAPGLOBE_DATA_DIR}"
