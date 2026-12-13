@@ -93,4 +93,8 @@ repair-wheel-command = "auditwheel repair --exclude 'libQt6*' --exclude 'libicu*
 archs = ["arm64"]
 before-all = "bash {project}/tools/ci/install_qt.sh macos"
 environment = { MACOSX_DEPLOYMENT_TARGET = "14.0", MAPGLOBE_QT_DIR = "/Users/runner/Qt/6.12.1/macos" }
-repair-wheel-command = "delocate-wheel --require-archs {delocate_archs} --exclude Qt -w {dest_dir} -v {wheel}"
+# delocate still checks the architecture and sets the wheel's macOS version (14.0). Qt's
+# frameworks are found at run time through the rpath @loader_path/../../PySide6/Qt/lib,
+# which delocate cannot follow (PySide6 is not in the wheel), so missing libraries are
+# allowed; the test imports mapglobe.qt beside PySide6 and fails if one is really missing.
+repair-wheel-command = "delocate-wheel --require-archs {delocate_archs} --exclude Qt --ignore-missing-dependencies -w {dest_dir} -v {wheel}"
