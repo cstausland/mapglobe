@@ -1,5 +1,7 @@
 #include <mapglobe/core/globe_tile_store.hpp>
 
+#include <mapglobe/core/py.hpp>
+
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>
 
@@ -13,6 +15,8 @@
 #include <iterator>
 #include <map>
 #include <numbers>
+#include <optional>
+#include <string_view>
 #include <tuple>
 
 namespace mapglobe::tile_store {
@@ -1477,11 +1481,12 @@ ConvertReport import_mbtiles(const std::string& mbtiles, const std::string& name
         if (end == std::string::npos) {
             end = b.size();
         }
-        try {
-            lonlat.push_back(std::stod(b.substr(at, end - at)));
-        } catch (const std::exception&) {
+        const std::optional<double> number =
+            py::parse_float(std::string_view(b).substr(at, end - at));
+        if (!number) {
             break;
         }
+        lonlat.push_back(*number);
         at = end + 1;
     }
     if (lonlat.size() == 4) {

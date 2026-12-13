@@ -4,8 +4,6 @@
 #include <cerrno>
 #include <charconv>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -14,7 +12,6 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
-#include <vector>
 
 #if defined(__APPLE__)
 #include <locale.h>
@@ -49,26 +46,53 @@ std::from_chars_result double_from_chars(const char* first, const char* last, do
 #endif
 }
 
-} // namespace
-
-std::string fixed(double value, int decimals) {
-    const int size = std::snprintf(nullptr, 0, "%.*f", decimals, value);
-    std::vector<char> buffer(static_cast<std::size_t>(size) + 1);
-    std::snprintf(buffer.data(), buffer.size(), "%.*f", decimals, value);
-    return std::string(buffer.data(), static_cast<std::size_t>(size));
+/// printf's "%.*f" or "%.*g" as in the C locale, whatever locale the program has set (where
+/// it has a decimal comma, printf writes one).
+std::string printed(double value, std::chars_format format, int precision) {
+    std::string text(64, '\0');
+    for (;;) {
+        const auto [end, error] =
+            std::to_chars(text.data(), text.data() + text.size(), value, format, precision);
+        if (error == std::errc()) {
+            text.resize(static_cast<std::size_t>(end - text.data()));
+            return text;
+        }
+        text.resize(text.size() * 2); // a long number, or many decimals
+    }
 }
 
-std::string general(double value, int precision) {
+/// "nan", "inf" or "-inf", as Python writes them (the C runtimes differ there).
+std::string not_finite(double value) {
     if (std::isnan(value)) {
         return "nan";
     }
-    if (std::isinf(value)) {
-        return value > 0 ? "inf" : "-inf";
+    return value > 0 ? "inf" : "-inf";
+}
+
+/// A number that fixed() wrote, or in its form, read back: the double nearest to it.
+/// std::overflow_error beyond the largest double, as Python's OverflowError.
+double read_rounded(const std::string& text) {
+    double value = 0.0;
+    if (double_from_chars(text.data(), text.data() + text.size(), value).ec != std::errc()) {
+        throw std::overflow_error("rounded value too large to represent");
     }
-    const int size = std::snprintf(nullptr, 0, "%.*g", precision, value);
-    std::vector<char> buffer(static_cast<std::size_t>(size) + 1);
-    std::snprintf(buffer.data(), buffer.size(), "%.*g", precision, value);
-    return std::string(buffer.data(), static_cast<std::size_t>(size));
+    return value;
+}
+
+} // namespace
+
+std::string fixed(double value, int decimals) {
+    if (!std::isfinite(value)) {
+        return not_finite(value);
+    }
+    return printed(value, std::chars_format::fixed, decimals);
+}
+
+std::string general(double value, int precision) {
+    if (!std::isfinite(value)) {
+        return not_finite(value);
+    }
+    return printed(value, std::chars_format::general, precision);
 }
 
 double round(double value, int ndigits) {
@@ -80,7 +104,7 @@ double round(double value, int ndigits) {
         return 0.0 * value;
     }
     if (ndigits >= 0) {
-        return std::strtod(fixed(value, ndigits).c_str(), nullptr);
+        return read_rounded(fixed(value, ndigits));
     }
     // To a multiple of 10^k: the whole part's exact digits decide, a fraction makes a half
     // more than a half, and an exact half goes to even
@@ -116,10 +140,7 @@ double round(double value, int ndigits) {
         return std::copysign(0.0, value);
     }
     result.append(k, '0');
-    const double rounded = std::strtod(result.c_str(), nullptr);
-    if (std::isinf(rounded)) {
-        throw std::overflow_error("rounded value too large to represent");
-    }
+    const double rounded = read_rounded(result);
     return value < 0.0 ? -rounded : rounded;
 }
 

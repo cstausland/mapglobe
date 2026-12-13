@@ -64,11 +64,12 @@ else()
 endif()
 
 # cgltf: glTF 2.0 models read from memory. Its file functions
-# are compiled but never called: a model's files come through the Host.
-add_library(mapglobe_cgltf STATIC cgltf/cgltf_impl.c)
+# are compiled but never called: a model's files come through the Host. Compiled as C++,
+# to read numbers whatever the C locale is (cgltf_impl.cpp).
+add_library(mapglobe_cgltf STATIC cgltf/cgltf_impl.cpp)
 target_include_directories(mapglobe_cgltf SYSTEM PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/cgltf>")
-set_target_properties(mapglobe_cgltf PROPERTIES POSITION_INDEPENDENT_CODE ON C_STANDARD 99)
+set_target_properties(mapglobe_cgltf PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
     target_compile_options(mapglobe_cgltf PRIVATE /W0)
 else()

@@ -11,6 +11,13 @@ target_compile_definitions(mapglobe_tests PRIVATE
     MAPGLOBE_TEST_TEMP_DIR="${CMAKE_CURRENT_BINARY_DIR}/temp")
 
 add_test(NAME unit COMMAND mapglobe_tests)
+# All of them again where a number is written with a decimal comma (tests/main.cpp); skipped
+# where the system has no German locale. The browser's C library has one decimal point only.
+if(NOT EMSCRIPTEN)
+    add_test(NAME unit_decimal_comma COMMAND mapglobe_tests)
+    set_tests_properties(unit_decimal_comma PROPERTIES
+        ENVIRONMENT "MAPGLOBE_TEST_LOCALE=de_DE.UTF-8" SKIP_RETURN_CODE 77)
+endif()
 
 # The Qt layer's tests: the tile store's threads and the Qt Host's store calls (with Qt, not
 # in the browser). In tests/qt, so the core's tests above do not take them in.

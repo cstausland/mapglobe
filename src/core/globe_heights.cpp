@@ -2,6 +2,7 @@
 
 #include <mapglobe/core/globe_math.hpp>
 #include <mapglobe/core/globe_tile_store.hpp>
+#include <mapglobe/core/py.hpp>
 
 #include <lodepng.h>
 #include <nlohmann/json.hpp>
@@ -11,7 +12,6 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
-#include <cstdio>
 #include <deque>
 #include <functional>
 #include <filesystem>
@@ -312,17 +312,13 @@ std::string size_text(std::int64_t bytes) {
     if (bytes < 1024) {
         return std::to_string(bytes) + " bytes";
     }
-    char text[32];
     const bool mb = bytes >= 1024 * 1024;
-    std::snprintf(text, sizeof text, mb ? "%.1f MB" : "%.1f KB",
-                  static_cast<double>(bytes) / (mb ? 1024.0 * 1024.0 : 1024.0));
-    return text;
+    return py::fixed(static_cast<double>(bytes) / (mb ? 1024.0 * 1024.0 : 1024.0), 1) +
+           (mb ? " MB" : " KB");
 }
 
 std::string number(double value) {
-    char text[32];
-    std::snprintf(text, sizeof text, "%.9g", value);
-    return text;
+    return py::general(value, 9);
 }
 
 /// One level of a source's grid, in pixels: u eastwards from 180W, v southwards from the

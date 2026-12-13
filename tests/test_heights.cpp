@@ -1021,6 +1021,14 @@ TEST_CASE("heights layer: sampling outside what was prepared is an error") {
           "heights: the point (0, 10) is outside what was prepared");
     CHECK(thrown<std::out_of_range>([&] { heights.lowest_highest(h, {-20.0, 0.0, 10.0, 10.0}); }) ==
           "heights: the area (-20, 0, 10, 10) is not all in what was prepared");
+    // Numbers with a fraction (with a point also where the locale has a decimal comma)
+    CHECK(thrown<std::out_of_range>([&] { one(heights, h, 0.5, -0.25); }) ==
+          "heights: the point (0.5, -0.25) is outside what was prepared");
+    gh::Request wide = area_request({"fine"}, {-170.0, -80.0, 80.0, 80.0}, 2);
+    wide.budget_bytes = 100;
+    CHECK(heights.need(wide).bytes == 6 * 4 * 64); // 6 x 4 tiles of 4 x 4 floats
+    CHECK(heights.report(heights.prepare_and_wait(wide)).error ==
+          "it would need 24 tiles, 1.5 KB, over its budget of 100 bytes");
     CHECK(thrown<std::invalid_argument>([&] {
               one(heights, h, std::numeric_limits<double>::quiet_NaN(), 0.0);
           }) == "heights: a point is not a number");
@@ -1199,6 +1207,11 @@ TEST_CASE("heights layer: what a request would need, and the level for a detail"
           "heights: lon and lat differ in length (2 and 1)");
     CHECK(refused([](gh::Request& q) { q.area.reset(); q.lon = {0.0}; q.lat = {95.0}; }) ==
           "heights: point 0's latitude 95 is outside -90..90");
+    CHECK(refused([](gh::Request& q) {
+              q.area.reset();
+              q.lon = {0.0};
+              q.lat = {90.5};
+          }) == "heights: point 0's latitude 90.5 is outside -90..90");
     CHECK(refused([](gh::Request& q) { q.area = std::array{0.0, 10.0, 5.0, 0.0}; }) ==
           "heights: the area's south and north must be in -90..90, the south not above the north");
     CHECK(refused([](gh::Request& q) { q.area = std::array{0.0, 0.0, 200.0, 1.0}; }) ==

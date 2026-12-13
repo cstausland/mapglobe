@@ -78,6 +78,28 @@ class PackageTest(unittest.TestCase):
         ], QT_QPA_PLATFORM="offscreen")
         self.assertEqual(out, "['ball', 'line'] ['aws_terrarium']")
 
+    def test_numbers_keep_their_point(self):
+        # A program may take the user's locale (QGuiApplication does, on Linux and macOS):
+        # where it has a decimal comma, the view's texts still have a point.
+        out = run([
+            "import locale",
+            "from PySide6.QtGui import QGuiApplication",
+            "app = QGuiApplication([])",
+            "try:",
+            "    locale.setlocale(locale.LC_ALL, 'de_DE.UTF-8')",
+            "except locale.Error:",
+            "    pass",
+            "from mapglobe.qt import _qt",
+            "view = _qt.GlobeView()",
+            "print(locale.localeconv()['decimal_point'])",
+            "print(view.status_text().rsplit('|', 1)[-1].strip())",  # the frame time, '0.0 ms'
+            "view.shutdown()",
+        ], QT_QPA_PLATFORM="offscreen")
+        point, frame = out.splitlines()
+        if point != ",":
+            self.skipTest("no locale de_DE.UTF-8 here")
+        self.assertRegex(frame, r"(^|, )0\.0 ms$")
+
 
 if __name__ == "__main__":
     unittest.main()

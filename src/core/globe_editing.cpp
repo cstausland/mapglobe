@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <memory>
 
 namespace mapglobe::globe_editing {
@@ -36,9 +35,10 @@ std::string azimuth_text(double azimuth) {
     if (azimuth >= 360.0) {
         azimuth = 0.0;
     }
-    char buffer[32];
-    std::snprintf(buffer, sizeof(buffer), "%05.1f", azimuth); // f"{azimuth:05.1f}"
-    std::string text = buffer;
+    std::string text = py::fixed(azimuth, 1); // f"{azimuth:05.1f}"
+    if (text.size() < 5) {
+        text.insert(0, 5 - text.size(), '0');
+    }
     if (text.size() >= 2 && text.compare(text.size() - 2, 2, ".0") == 0) {
         text.resize(text.size() - 2);
     }

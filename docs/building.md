@@ -99,7 +99,9 @@ the page's `qtLoad` arguments.
 
 - `mapglobe_tests`: the core's doctest tests, and every shared case in `tests/cases`: the
   functions, the camera, the gestures and the scene scripts, and the files with formats
-  of their own (`tests/cases/README.md`).
+  of their own (`tests/cases/README.md`). With `MAPGLOBE_TEST_LOCALE=de_DE.UTF-8` they
+  all run in that C locale, where printf would write a decimal comma (ctest's
+  `unit_decimal_comma`).
 - `mapglobe_qt_tests`: the Qt layer: the tile store's threads, the Qt Host against a
   small HTTP server, the RHI device, `GlobeView`. Run it with `QT_QPA_PLATFORM=offscreen`
   to keep its windows off the screen.
@@ -122,6 +124,10 @@ results depend on them:
   pi / 180.
 - **NumPy arrays** became `std::vector` or `std::span`, and vectors of 3 `Vec3`
   (`include/mapglobe/core/vec.hpp`; matrices are row-major, as in NumPy).
+- **Numbers in texts and files** are written and read with `py.hpp`'s functions (or
+  `std::to_chars`), never with printf, strtod or `std::stod`: those take the C locale's
+  decimal point, a comma where a program has set the user's locale (Qt does, on Linux and
+  macOS).
 - **Everything in a shared case must agree** within the file's tolerance. When the code
   differs for a good reason, the case is changed on purpose, with the reason.
 

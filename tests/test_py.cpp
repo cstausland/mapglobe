@@ -5,8 +5,11 @@
 
 #include <doctest/doctest.h>
 
+#include <clocale>
 #include <cmath>
+#include <cstdio>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
 namespace py = mapglobe::py;
@@ -67,6 +70,30 @@ TEST_CASE("py::repr of strings is Python's") {
     CHECK(py::repr(std::string_view("EPSG:x", 6)) == "'EPSG:x'");
     CHECK(py::repr(std::string_view("\xc2""\x80""\xc2""\x9f""", 4)) == "'\\x80\\x9f'");
     CHECK(py::repr(std::string_view("a\xff\xc3" "b", 4)) == "'a\\xff\\xc3b'");
+}
+
+TEST_CASE("py::fixed is Python's f format") {
+    CHECK(py::fixed(2.5, 1) == "2.5");
+    CHECK(py::fixed(0.125, 2) == "0.12"); // a half of the exact binary value, to even
+    CHECK(py::fixed(0.375, 2) == "0.38");
+    CHECK(py::fixed(-0.0, 1) == "-0.0");
+    CHECK(py::fixed(1e+22, 0) == "10000000000000000000000");
+    CHECK(py::fixed(1.5, 0) == "2");
+    CHECK(py::fixed(2.5, 0) == "2");
+    CHECK(py::fixed(-0.4, 0) == "-0");
+    CHECK(py::fixed(5e-324, 3) == "0.000");
+    CHECK(py::fixed(123.456, 0) == "123");
+    CHECK(py::fixed(-1234.5678, 2) == "-1234.57");
+    CHECK(py::fixed(0.1, 20) == "0.10000000000000000555");
+    CHECK(py::fixed(1.7976931348623157e+308, 0) ==
+          "17976931348623157081452742373170435679807056752584499659891747680315726078002853876058"
+          "95586327668781715404589535143824642343213268894641827684675467035375169860499105765512"
+          "82076245490090389328944075868508455133942304583236903222948165808559332123348274797826"
+          "204144723168738177180919299881250404026184124858368");
+    CHECK(py::fixed(std::nan(""), 1) == "nan");
+    CHECK(py::fixed(-std::nan(""), 2) == "nan");
+    CHECK(py::fixed(INFINITY, 1) == "inf");
+    CHECK(py::fixed(-INFINITY, 0) == "-inf");
 }
 
 TEST_CASE("py::general is Python's g format") {
@@ -308,4 +335,52 @@ TEST_CASE("py::round is Python's round(), also to tens and hundreds") {
     CHECK(same(py::round(1.23456789e-200, 205), 1.23457e-200));
     CHECK_THROWS_WITH_AS(py::round(1.7e+308, -308), "rounded value too large to represent",
                          std::overflow_error);
+}
+
+namespace {
+
+/// The C locale de_DE.UTF-8 while it lives, if the system has it with its decimal comma
+/// (the browser's C library takes the name but has a point only): printf and strtod write
+/// and read "2,5" there.
+class GermanLocale {
+public:
+    GermanLocale() : old_(std::setlocale(LC_ALL, nullptr)) {
+        active_ = std::setlocale(LC_ALL, "de_DE.UTF-8") != nullptr &&
+                  std::localeconv()->decimal_point[0] == ',';
+    }
+    ~GermanLocale() { std::setlocale(LC_ALL, old_.c_str()); }
+    GermanLocale(const GermanLocale&) = delete;
+    GermanLocale& operator=(const GermanLocale&) = delete;
+    bool active() const { return active_; }
+
+private:
+    std::string old_;
+    bool active_ = false;
+};
+
+} // namespace
+
+TEST_CASE("py: numbers keep their point in a locale with a decimal comma") {
+    // A program may take the user's locale: Qt does, on Linux and macOS
+    const GermanLocale german;
+    if (!german.active()) {
+        MESSAGE("no locale de_DE.UTF-8 with a decimal comma here: not tested");
+        return;
+    }
+    char printed[16];
+    std::snprintf(printed, sizeof printed, "%.1f", 2.5);
+    CHECK(std::string(printed) == "2,5"); // the locale is in effect
+    CHECK(py::fixed(2.5, 1) == "2.5");
+    CHECK(py::fixed(-1234.5678, 2) == "-1234.57");
+    CHECK(py::general(0.5) == "0.5");
+    CHECK(py::general(1234567.0) == "1.23457e+06");
+    CHECK(py::general(6378137.5, 9) == "6378137.5");
+    CHECK(py::general(-1e-300, 3) == "-1e-300");
+    CHECK(same(py::round(2.675, 2), 2.67));
+    CHECK(same(py::round(0.25, 1), 0.2));
+    CHECK(same(py::round(-0.04, 1), -0.0));
+    CHECK(same(py::round(1234.5678, 2), 1234.57));
+    CHECK(py::parse_float("2.5") == 2.5);
+    CHECK_FALSE(py::parse_float("2,5").has_value());
+    CHECK(py::repr(2.5) == "2.5");
 }

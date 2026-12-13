@@ -3,7 +3,9 @@
 // sign of the divisor (C's fmod takes the dividend's), and math.radians/degrees multiply
 // by a constant rather than divide. Also Python's way of writing and reading numbers and
 // strings (repr, float(), int()), which an application's texts and saved files may
-// depend on.
+// depend on. As Python's, they write and read numbers with a point whatever C locale the
+// program has set (printf and strtod take its decimal point, a comma in many; Qt sets the
+// user's locale on Linux and macOS).
 
 #pragma once
 
@@ -41,7 +43,7 @@ inline double degrees(double radians) {
 }
 
 /// f"{value:.{decimals}f}": correctly rounded (halves of the exact binary value to even),
-/// as the C runtimes' printf is on every target MapGlobe builds for.
+/// as std::to_chars writes it. "nan", "inf", "-inf" as Python writes them.
 std::string fixed(double value, int decimals);
 
 /// f"{value:.{precision}g}" (f"{value:g}" is precision 6): `precision` significant digits,
