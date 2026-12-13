@@ -21,8 +21,6 @@ widget.
 
 ## Install
 
-MapGlobe is not on PyPI yet: build it from source (below) until the first release. Then:
-
 ```
 pip install mapglobe
 ```
