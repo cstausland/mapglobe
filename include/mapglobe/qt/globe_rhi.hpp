@@ -30,6 +30,12 @@
 // at 5; with no map, a 1 x 1 depth texture cleared once. The shadow pipelines' srb binds
 // only the frame and draw blocks, so no pass samples the texture it draws into.
 //
+// Volumes: the volume pipeline's srbs bind, besides the frame and draw blocks, the values'
+// 3D texture at 2 (linear, clamped on all three axes), the colour table at 6 and the depth
+// target the camera's depth pass drew at 7 (nearest, without comparison: the shader reads
+// it with texelFetch), one srb for each three; a texture the draw does not have is the
+// white pixel there (a depth of 1: nothing stops the rays).
+//
 // The shaders are compiled in (Qt resources under /mapglobe/shaders), from the GLSL
 // sources in shaders/.
 
@@ -42,6 +48,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -89,6 +96,8 @@ public:
                         std::span<const std::uint8_t> rgba) override;
     int create_float_texture(int width, int height, std::span<const float> rgba) override;
     int create_depth_target(int width, int height) override;
+    int create_texture_3d(int width, int height, int depth,
+                          std::span<const std::uint8_t> rgba) override;
     void destroy_texture(int handle) override;
 
     /// Run the frame's passes into the render target.
@@ -154,6 +163,14 @@ private:
     std::map<int, QRhiShaderResourceBindings*> model_srbs_;
     QRhiSampler* repeat_sampler_ = nullptr;
     QRhiShaderResourceBindings* clear_srb_ = nullptr;
+    // Volumes: their srbs by (values, table, depth) handles, the layout's, and a 1 x 1 x 1
+    // texture for its values
+    std::map<std::tuple<int, int, int>, QRhiShaderResourceBindings*> volume_srbs_;
+    QRhiShaderResourceBindings* volume_layout_srb_ = nullptr;
+    QRhiTexture* blank_3d_ = nullptr;
+    QRhiSampler* volume_sampler_ = nullptr; // linear, clamped on three axes
+    QRhiSampler* depth_sampler_ = nullptr;  // nearest, no comparison
+    QRhiGraphicsPipeline* volume_pipeline_ = nullptr;
     QRhiGraphicsPipeline* surface_pipeline_ = nullptr;
     QRhiGraphicsPipeline* line_pipeline_ = nullptr;
     QRhiGraphicsPipeline* billboard_pipeline_ = nullptr;
@@ -185,6 +202,12 @@ private:
                                         QRhiShaderResourceBindings* without_texture);
     /// The models' srb of a texture (model_srb_ for none).
     QRhiShaderResourceBindings* model_srb_for(int texture_handle);
+    /// A volume draw's srb, made the first time.
+    QRhiShaderResourceBindings* volume_srb_for(const globe_device::DrawCommand& draw);
+    QRhiShaderResourceBindings* make_volume_srb(QRhiTexture* values, QRhiTexture* table,
+                                                QRhiTexture* depth);
+    /// The volume pipeline, where the device has 3D textures.
+    bool make_volume_pipeline(QRhiRenderPassDescriptor* render_pass, int sample_count);
     /// Slots in the draw buffer for this many draws. False if it could not grow: it keeps
     /// the slots it had.
     bool make_draw_room(std::size_t draws);

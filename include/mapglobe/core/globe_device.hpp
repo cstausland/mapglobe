@@ -44,6 +44,11 @@ constexpr int PIPELINE_MESH_SHADOW = 10;
 constexpr int PIPELINE_MODEL = 11;
 constexpr int PIPELINE_MODEL_TRANSLUCENT = 12;
 constexpr int PIPELINE_MODEL_SHADOW = 13;
+// A 3D grid of values (globe_grids3d) seen as a cloud: a screen rectangle, no buffers, each
+// pixel's ray marched through the volume (volume.frag); its values in a 3D texture
+// (DrawCommand::texture), its colours in table_texture, stopped where depth_texture (a
+// depth target the camera's depth pass drew) says. Blended premultiplied, no depth test.
+constexpr int PIPELINE_VOLUME = 14;
 
 constexpr int BUFFER_VERTEX = 1;
 constexpr int BUFFER_INDEX = 2;   // uint16 indices
@@ -86,6 +91,8 @@ struct DeviceCapabilities {
     bool float_textures = true;
     /// create_depth_target works (depth textures drawn into and sampled with comparison).
     bool depth_targets = true;
+    /// create_texture_3d works.
+    bool textures_3d = true;
     /// The framebuffers' rows run from the bottom (OpenGL): a depth target's first row is
     /// its bottom row, where a slice's viewport starts.
     bool y_up_in_framebuffer = false;
@@ -96,7 +103,9 @@ struct DeviceCapabilities {
 
 /// One draw. Surface: indexed triangles from one vertex buffer with one texture. Line:
 /// the four quad corners (vertex_buffer) drawn once per segment, instance_count segments
-/// from instance_buffer.
+/// from instance_buffer. Volume: texture the values (create_texture_3d), table_texture its
+/// colours (create_texture), depth_texture where the camera's depth pass drew the slice
+/// (create_depth_target; 0: none, nothing stops the rays).
 struct DrawCommand {
     int pipeline = 0;
     int vertex_buffer = 0;
@@ -105,6 +114,8 @@ struct DrawCommand {
     int texture = 0;
     int instance_buffer = 0;
     int instance_count = 0;
+    int table_texture = 0;
+    int depth_texture = 0;
 };
 
 /// One depth slice of a pass: an ordered draw list with its own
@@ -187,6 +198,11 @@ public:
     /// sample with comparison (a pass's shadow_map), cleared to 1 by each pass into it. Only
     /// where capabilities().depth_targets. Returns a handle; destroy_texture destroys it.
     virtual int create_depth_target(int width, int height) = 0;
+    /// RGBA8 texels of a width x height x depth 3D texture, slice by slice, each top row
+    /// first, filtered linearly, clamped at its edges, without mipmaps. Only where
+    /// capabilities().textures_3d; 0 when it cannot be made. destroy_texture destroys it.
+    virtual int create_texture_3d(int width, int height, int depth,
+                                  std::span<const std::uint8_t> rgba) = 0;
     virtual void destroy_texture(int handle) = 0;
 };
 
@@ -332,6 +348,7 @@ public:
     std::vector<std::tuple<int, int, int, int, int>> updates;         // handle, x, y, width, height
     std::map<int, std::vector<float>> float_textures;                 // handle -> their values
     std::set<int> depth_targets;
+    std::map<int, std::array<int, 3>> textures_3d; // handle -> width, height, depth
     DeviceCapabilities caps;
 
     const DeviceCapabilities& capabilities() const override { return caps; }
@@ -343,6 +360,8 @@ public:
                         std::span<const std::uint8_t> rgba) override;
     int create_float_texture(int width, int height, std::span<const float> rgba) override;
     int create_depth_target(int width, int height) override;
+    int create_texture_3d(int width, int height, int depth,
+                          std::span<const std::uint8_t> rgba) override;
     void destroy_texture(int handle) override;
 };
 

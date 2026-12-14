@@ -10,7 +10,8 @@
 //       [--points 100000 --points-height 0] [--objects] [--shapes]
 //       [--stars] [--star-brightness 1] [--time 2026-12-09T23:36:00Z|unix seconds] [--no-sky]
 //       [--terrain] [--heights folder] [--sun-follows-camera] [--night 0.35] [--shading 1]
-//       [--no-shadows] [--shadow-distance 0] [--exaggeration 1]
+//       [--no-shadows] [--shadow-distance 0] [--exaggeration 1] [--volume-trial]
+//       [--time-frames 0]
 //
 // Waits until every tile the view asks for is loaded, then saves the frame. With
 // QSG_RHI_PREFER_SOFTWARE_RENDERER=1 it draws on WARP (Direct3D 11 in software).
@@ -22,6 +23,9 @@
 // into the temporary folder). --night and
 // --shading are the lit look's night brightness and every shown layer's shading (0 to 1);
 // --exaggeration the vertical exaggeration (1: natural heights).
+// --volume-trial adds the made-up 3D grid (demo_volume.hpp). --time-frames N draws N more
+// frames once everything is loaded and prints the mean time of one, read back (so the GPU's
+// time is in it).
 // --terrain: on the ground of the height sources, those of --heights'
 // heights.json with their store files in its heights/ (else the tiles folder's, or the
 // bundled ones, downloaded).
@@ -29,6 +33,7 @@
 #include "demo_model.hpp"
 #include "demo_objects.hpp"
 #include "demo_picture.hpp"
+#include "demo_volume.hpp"
 
 #include <mapglobe/core/globe_depth.hpp>
 #include <mapglobe/qt/globe_widget.hpp>
@@ -36,6 +41,7 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QTimeZone>
 #include <QThread>
 #include <cmath>
@@ -131,6 +137,8 @@ int main(int argc, char* argv[]) {
     const auto exaggeration = value("exaggeration", "1");
     const auto night = value("night", "");
     const auto shading = value("shading", "");
+    const auto volume_trial = flag("volume-trial");
+    const auto time_frames = value("time-frames", "0");
     parser.process(app);
     if (parser.positionalArguments().size() != 1) {
         parser.showHelp(1);
@@ -239,6 +247,9 @@ int main(int argc, char* argv[]) {
             view.add_object(item, object_id);
         }
     }
+    if (parser.isSet(volume_trial)) {
+        view.scene().grids3d.set("volume trial", mapglobe::demo::trial_volume());
+    }
     const int mode = parser.value(depth_mode) == QLatin1String("clear")
                          ? mapglobe::globe_depth::DEPTH_CLEAR
                          : mapglobe::globe_depth::DEPTH_RANGE;
@@ -269,6 +280,16 @@ int main(int argc, char* argv[]) {
         }
     }
     image = globe.render_image(); // one more frame, to time it with nothing loading
+    const int timed = parser.value(time_frames).toInt();
+    double frame_wall_ms = 0.0;
+    if (timed > 0) {
+        QElapsedTimer clock;
+        clock.start();
+        for (int k = 0; k < timed; ++k) {
+            image = globe.render_image();
+        }
+        frame_wall_ms = static_cast<double>(clock.nsecsElapsed()) * 1e-6 / timed;
+    }
     if (!image.save(output)) {
         std::fprintf(stderr, "could not save %s\n", qPrintable(output));
         return 1;
@@ -276,12 +297,16 @@ int main(int argc, char* argv[]) {
     const auto& stats = view.scene().stats;
     const mapglobe::qt::GraphicsInfo info = view.graphics_info();
     std::printf("%s: %dx%d px, %d tiles (%zu draws, %d line segments), max level %d, %d textures, "
-                "frame %.1f ms (core %.1f ms), backend %s\n",
+                "frame %.1f ms (core %.1f ms), backend %s on %s%s\n",
                 qPrintable(output), image.width(), image.height(), stats.tiles, stats.draws,
                 stats.line_segments, stats.max_level, stats.textures, info.frame_ms, stats.build_ms,
-                info.backend.c_str());
+                info.backend.c_str(), info.device.c_str(),
+                info.device_type == "software" ? " (software)" : "");
     if (stats.points > 0) {
         std::printf("points drawn: %d\n", stats.points);
+    }
+    if (timed > 0) {
+        std::printf("%d frames timed: %.1f ms a frame, read back\n", timed, frame_wall_ms);
     }
     if (view.terrain()) {
         const auto& ground = view.scene().heights;

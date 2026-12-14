@@ -3,6 +3,7 @@
 #include "demo_model.hpp"
 #include "demo_objects.hpp"
 #include "demo_picture.hpp"
+#include "demo_volume.hpp"
 
 #include <mapglobe/core/globe_math.hpp>
 
@@ -217,9 +218,8 @@ void DemoWindow::build_menus() {
             [this](bool on) { view().set_pole_feather(on ? 1.5 : 0.0); });
     layers_menu->addSeparator();
     QAction* stores = layers_menu->addAction(QStringLiteral("Tile stores..."));
-    connect(stores, &QAction::triggered, this, [this]() {
-        QMessageBox::information(this, QStringLiteral("Tile stores"), stores_text());
-    });
+    connect(stores, &QAction::triggered, this,
+            [this]() { show_message(QStringLiteral("Tile stores"), stores_text()); });
 
     QMenu* go_menu = menuBar()->addMenu(QStringLiteral("&Go to"));
     for (const Place& place : PLACES) {
@@ -242,6 +242,9 @@ void DemoWindow::build_menus() {
     QAction* models = tests_menu->addAction(QStringLiteral(
         "Models: glTF copies with moving parts, a minimum size, seen through, in the air"));
     connect(models, &QAction::triggered, this, [this]() { add_test_models(); });
+    QAction* volume = tests_menu->addAction(QStringLiteral(
+        "Volume trial: a made-up storm over Lofoten (a 3D grid, 4.8 million cells)"));
+    connect(volume, &QAction::triggered, this, [this]() { add_test_volume(); });
     QAction* points =
         tests_menu->addAction(QStringLiteral("Points: 100 000 random points on the ground"));
     connect(points, &QAction::triggered, this, [this]() { add_test_points(); });
@@ -252,15 +255,18 @@ void DemoWindow::build_menus() {
     QAction* measure = tests_menu->addAction(
         QStringLiteral("Measure the frame rate (flies for %1 s)").arg(MEASURE_SECONDS));
     connect(measure, &QAction::triggered, this, [this]() { measure_frame_rate(); });
+    QAction* measure_here = tests_menu->addAction(
+        QStringLiteral("Measure the frame rate here (swings to the sides for %1 s)")
+            .arg(MEASURE_SECONDS));
+    connect(measure_here, &QAction::triggered, this, [this]() { measure_frame_rate_here(); });
 
     QMenu* help_menu = menuBar()->addMenu(QStringLiteral("&Help"));
     QAction* controls = help_menu->addAction(QStringLiteral("Controls"));
     controls->setShortcut(QKeySequence::HelpContents);
     connect(controls, &QAction::triggered, this, [this]() { show_controls(); });
     QAction* graphics = help_menu->addAction(QStringLiteral("Graphics"));
-    connect(graphics, &QAction::triggered, this, [this]() {
-        QMessageBox::information(this, QStringLiteral("Graphics"), graphics_text());
-    });
+    connect(graphics, &QAction::triggered, this,
+            [this]() { show_message(QStringLiteral("Graphics"), graphics_text()); });
 }
 
 void DemoWindow::layers_changed() {
@@ -318,6 +324,13 @@ void DemoWindow::add_test_models() {
     add_tests(model_objects(demo_model_file()));
     view().apply_view_state(
         view_of(MODELS_VIEW[0], MODELS_VIEW[1], MODELS_VIEW[2], MODELS_VIEW[3], MODELS_VIEW[4]));
+}
+
+void DemoWindow::add_test_volume() {
+    view().scene().grids3d.set("volume trial", trial_volume());
+    view().apply_view_state(
+        view_of(VOLUME_VIEW[0], VOLUME_VIEW[1], VOLUME_VIEW[2], VOLUME_VIEW[3], VOLUME_VIEW[4]));
+    view().scene().host.request_redraw();
 }
 
 void DemoWindow::add_tests(
@@ -378,6 +391,8 @@ void DemoWindow::add_test_points() {
 void DemoWindow::remove_test_objects() {
     view().remove_lines("test flight path");
     view().remove_points("test points");
+    view().scene().grids3d.remove("volume trial");
+    view().scene().host.request_redraw();
     for (const std::string& object_id : test_object_ids_) {
         view().remove_object_id(object_id);
     }
@@ -472,8 +487,46 @@ void DemoWindow::measure_frame_rate() {
                                    .arg(times[times.size() / 2], 0, 'f', 1)
                                    .arg(times.back(), 0, 'f', 1)
                                    .arg(graphics_text());
-                           QMessageBox::information(this, QStringLiteral("Frame rate"), text);
+                           show_message(QStringLiteral("Frame rate"), text);
                        });
+}
+
+void DemoWindow::measure_frame_rate_here() {
+    // Swing the view 15 degrees to each side and back, twice, from where it is: every frame
+    // is drawn anew, of what is in view now.
+    const globe_scene::SavedView state = view().view_state();
+    auto clock = std::make_shared<QElapsedTimer>();
+    clock->start();
+    const long long first_frame = view().graphics_info().frames;
+    auto* timer = new QTimer(this);
+    timer->setInterval(0);
+    connect(timer, &QTimer::timeout, this, [this, clock, state, timer, first_frame]() {
+        const double seconds = static_cast<double>(clock->elapsed()) / 1000.0;
+        if (seconds < MEASURE_SECONDS) {
+            globe_scene::ViewState swing;
+            swing.heading = state.camera.heading +
+                            15.0 * std::sin(4.0 * std::numbers::pi * seconds / MEASURE_SECONDS);
+            view().apply_view_state(swing);
+            return;
+        }
+        timer->stop();
+        timer->deleteLater();
+        globe_scene::ViewState back;
+        back.heading = state.camera.heading;
+        view().apply_view_state(back);
+        const long long drawn = view().graphics_info().frames - first_frame;
+        const QString text =
+            QStringLiteral("%1 frames in %2 s: %3 frames per second at %4 x %5 device pixels\n\n%6")
+                .arg(drawn)
+                .arg(seconds, 0, 'f', 1)
+                .arg(static_cast<double>(drawn) / seconds, 0, 'f', 1)
+                .arg(static_cast<int>(std::lround(globe_->width() * devicePixelRatioF())))
+                .arg(static_cast<int>(std::lround(globe_->height() * devicePixelRatioF())))
+                .arg(graphics_text());
+        qInfo("%s", qPrintable(text));
+        show_message(QStringLiteral("Frame rate here"), text);
+    });
+    timer->start();
 }
 
 void DemoWindow::set_terrain(bool on) {
@@ -514,6 +567,12 @@ void DemoWindow::save_image() {
     if (!path.isEmpty()) {
         globe_->save_image(path);
     }
+}
+
+void DemoWindow::show_message(const QString& title, const QString& text) {
+    auto* box = new QMessageBox(QMessageBox::Information, title, text, QMessageBox::Ok, this);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->open();
 }
 
 void DemoWindow::show_controls() {

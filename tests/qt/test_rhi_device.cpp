@@ -9,6 +9,7 @@
 
 #include <mapglobe/core/globe_atmosphere.hpp>
 #include <mapglobe/core/globe_device.hpp>
+#include <mapglobe/core/globe_grids3d.hpp>
 #include <mapglobe/core/globe_math.hpp>
 #include <mapglobe/core/globe_models.hpp>
 #include <mapglobe/core/globe_objects.hpp>
@@ -1023,6 +1024,87 @@ TEST_CASE("GlobeView: a model's sheets, its single-sided back face culled") {
     CHECK(picked(-80.0) == std::pair<std::string, long long>{"sheets", 0});
     CHECK(picked(0.0).first.empty());
     CHECK(picked(80.0) == std::pair<std::string, long long>{"sheets", 2});
+    view.release_resources();
+    view.shutdown();
+    CHECK(rhi->isDeviceLost() == false);
+}
+
+// A 3D grid seen as a cloud: the 3D texture, the camera's depth pass and the volume
+// pipeline on the app's backend. Seen from the south, level, a red cloud 12.2 km deep holds a
+// blue wall halfway in: a ray beside the wall goes through all of it, one on the wall stops
+// there, with the red of half the cloud over the blue.
+TEST_CASE("GlobeView: a volume seen through, its rays stopped by a wall in it") {
+    const QSize size(200, 120);
+    Offscreen offscreen(size);
+    QRhi* rhi = offscreen.rhi.get();
+    if (rhi->backend() == QRhi::Null) {
+        return; // no pixels to look at
+    }
+    GlobeView view;
+    view.set_sky(false); // black space behind
+    mapglobe::globe_scene::ViewState state;
+    state.lon = 10.1;
+    state.lat = 59.9;
+    state.height = 500.0;
+    state.heading = 0.0;
+    state.tilt = 90.0;
+    view.apply_view_state(state);
+    mapglobe::globe_objects::ShapeItem wall;
+    wall.rings = {{{10.09, 60.05, 1500.0}, {10.11, 60.05, 1500.0}}};
+    wall.colour = "#ff0000ff";
+    wall.extrude = true;
+    wall.wall_colour = "#ff0000ff";
+    view.add_object(wall, "wall");
+    view.initialize(rhi, offscreen.target.get(), 1, size.width(), size.height());
+    auto frame_image = [&]() {
+        QRhiCommandBuffer* cb = nullptr;
+        REQUIRE(rhi->beginOffscreenFrame(&cb) == QRhi::FrameOpSuccess);
+        view.render(cb, offscreen.target.get());
+        QRhiReadbackResult result;
+        QRhiResourceUpdateBatch* readback = rhi->nextResourceUpdateBatch();
+        readback->readBackTexture({offscreen.colour.get()}, &result);
+        cb->resourceUpdate(readback);
+        REQUIRE(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess);
+        QImage image =
+            QImage(reinterpret_cast<const uchar*>(result.data.constData()),
+                   result.pixelSize.width(), result.pixelSize.height(), QImage::Format_RGBA8888)
+                .copy();
+        return rhi->isYUpInFramebuffer() ? image.flipped(Qt::Vertical) : image;
+    };
+    // The wall at the middle of the view, a little above the camera's height (space behind,
+    // above the horizon); beside it, 40 pixels left
+    const int x = size.width() / 2;
+    const int y = size.height() / 2 - 4;
+    const QImage before = frame_image();
+    CAPTURE(qRed(before.pixel(x, y)));
+    CAPTURE(qBlue(before.pixel(x, y)));
+    REQUIRE(qBlue(before.pixel(x, y)) > 200);
+    REQUIRE(qRed(before.pixel(x - 40, y)) < 30);
+
+    mapglobe::globe_grids3d::Volume cloud;
+    cloud.frame = {10.0, 60.0, 0.01, 0.01};
+    cloud.cols = 21;
+    cloud.rows = 11;
+    cloud.heights = {250.0, 750.0, 1250.0, 1750.0};
+    cloud.levels.assign(21 * 11 * 4, 0.5f);
+    cloud.colours = {{1.0, 0.0, 0.0, 0.1}};
+    view.scene().grids3d.set("cloud", cloud);
+    const QImage after = frame_image();
+    const QRgb beside = after.pixel(x - 40, y);
+    const QRgb on_wall = after.pixel(x, y);
+    CAPTURE(qRed(beside));
+    CAPTURE(qRed(on_wall));
+    CAPTURE(qBlue(on_wall));
+    // About 1 - 0.9^12.2 = 0.72 of red beside it, 1 - 0.9^6.1 = 0.47 over the wall
+    CHECK(qRed(beside) > 160);
+    CHECK(qRed(beside) < 210);
+    CHECK(qRed(on_wall) > 95);
+    CHECK(qRed(on_wall) < 145);
+    CHECK(qBlue(on_wall) > 110);
+    CHECK(qBlue(on_wall) < 160);
+
+    view.scene().grids3d.remove("cloud");
+    CHECK(qRed(frame_image().pixel(x - 40, y)) < 30);
     view.release_resources();
     view.shutdown();
     CHECK(rhi->isDeviceLost() == false);

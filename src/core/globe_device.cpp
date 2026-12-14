@@ -131,12 +131,28 @@ int RecordingDevice::create_depth_target(int width, int height) {
     return handle;
 }
 
+int RecordingDevice::create_texture_3d(int width, int height, int depth,
+                                       std::span<const std::uint8_t> rgba) {
+    if (!caps.textures_3d) {
+        throw std::runtime_error("create_texture_3d: this device has no 3D textures");
+    }
+    if (rgba.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height) *
+                           static_cast<std::size_t>(depth) * 4) {
+        throw std::runtime_error("create_texture_3d: not width x height x depth x 4 bytes");
+    }
+    const int handle = next_handle++;
+    textures[handle] = {width, height};
+    textures_3d[handle] = {width, height, depth};
+    return handle;
+}
+
 void RecordingDevice::destroy_texture(int handle) {
     if (textures.erase(handle) == 0) {
         throw std::runtime_error("destroy_texture: no texture " + std::to_string(handle));
     }
     float_textures.erase(handle);
     depth_targets.erase(handle);
+    textures_3d.erase(handle);
 }
 
 std::vector<std::uint8_t> float_bytes(std::span<const float> values) {

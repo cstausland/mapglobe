@@ -27,8 +27,13 @@ public:
     bool check(const QString& path);
     /// Terrain on or off, as the View menu turns it.
     void set_terrain(bool on);
+    /// The volume trial's made-up 3D grid, and the view of it.
+    void add_test_volume();
     /// Fly to a place of the Go to menu, by its name. Returns false for none of that name.
     bool go_to_place(const QString& name);
+    /// The frame rate here: the view swings to the sides and back, without moving. The result
+    /// is shown in a message box and written to the log (the browser's console).
+    void measure_frame_rate_here();
 
 private:
     qt::GlobeWidget* globe_;
@@ -63,6 +68,9 @@ private:
     void object_clicked(const QString& object_id);
     QString graphics_text();
     QString stores_text();
+    /// A message box that does not wait for its answer (in the browser, a box that waits
+    /// would stop the page).
+    void show_message(const QString& title, const QString& text);
     void measure_frame_rate();
     void save_image();
     void show_controls();

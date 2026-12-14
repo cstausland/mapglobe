@@ -940,6 +940,8 @@ void GlobeScene::gpu_lost() {
     atmosphere_texture = 0;
     shadow_map = 0;
     shadow_signature = 0;
+    volume_depth.clear();
+    grids3d.gpu_lost();
     surface.gpu_lost();
     lines.gpu_lost();
     points.gpu_lost();
@@ -1579,6 +1581,7 @@ gd::Frame GlobeScene::render(gd::RenderDevice& device) {
     // ground drawn on the surface's tiles
     images.issue_requests(host);
     images.upload(device);
+    grids3d.upload(device);
     surface.ground_images = images.ground_images();
     surface.build_draws(device, tiles, cam, slices, surface_gap, frame_no, start);
     surface.issue_requests(host);
@@ -1612,6 +1615,10 @@ gd::Frame GlobeScene::render(gd::RenderDevice& device) {
     meshes.build_draws(device, cam, eye, slices, near_plane, frame_no,
                        globe_meshes::LAYER_TRANSLUCENT);
     models.build_draws(cam, eye, slices, near_plane, globe_meshes::LAYER_TRANSLUCENT);
+    // Volumes after what they may hold (translucent objects in them are not sorted against
+    // them); points and labels over them
+    const std::vector<int> depth_targets = volume_depth_targets(device, slices.size());
+    const bool volumes_drawn = grids3d.build_draws(cam, eye, slices, depth_targets, caps);
     points.build_draws(device, cam, eye, slices, near_plane, frame_no);
     // Overlays last, on top of everything (the last slice is drawn last).
     auto [draws, rows] =
@@ -1659,8 +1666,37 @@ gd::Frame GlobeScene::render(gd::RenderDevice& device) {
     if (shadows) {
         frame.passes.push_back(std::move(*shadows));
     }
+    if (volumes_drawn) {
+        // Where the volumes' rays stop: each slice's opaque draws again, depth only
+        for (std::size_t k = 0; k < depth_targets.size() && k < main_pass.slices.size(); ++k) {
+            frame.passes.push_back(
+                globe_grids3d::camera_depth_pass(main_pass.slices[k], depth_targets[k]));
+        }
+    }
     frame.passes.push_back(std::move(main_pass));
     return frame;
+}
+
+std::vector<int> GlobeScene::volume_depth_targets(gd::RenderDevice& device, std::size_t slices) {
+    const int width = static_cast<int>(std::lround(camera.view_width * camera.pixel_ratio));
+    const int height = static_cast<int>(std::lround(camera.view_height * camera.pixel_ratio));
+    const bool wanted =
+        !grids3d.empty() && device.capabilities().depth_targets && width > 0 && height > 0;
+    if (!wanted || width != volume_depth_width || height != volume_depth_height) {
+        for (int handle : volume_depth) {
+            device.destroy_texture(handle);
+        }
+        volume_depth.clear();
+    }
+    if (!wanted) {
+        return {};
+    }
+    volume_depth_width = width;
+    volume_depth_height = height;
+    while (volume_depth.size() < slices) {
+        volume_depth.push_back(device.create_depth_target(width, height));
+    }
+    return {volume_depth.begin(), volume_depth.begin() + static_cast<std::ptrdiff_t>(slices)};
 }
 
 std::optional<gd::RenderPass> GlobeScene::shadow_pass(gd::RenderDevice& device, double near_plane,

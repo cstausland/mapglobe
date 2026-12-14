@@ -143,6 +143,7 @@ bool RhiRenderDevice::attach(QRhi* rhi, QRhiRenderPassDescriptor* render_pass, i
     caps_.max_texture_size = rhi->resourceLimit(QRhi::TextureSizeMax);
     caps_.float_textures = rhi->isTextureFormatSupported(QRhiTexture::RGBA16F);
     caps_.y_up_in_framebuffer = rhi->isYUpInFramebuffer();
+    caps_.textures_3d = rhi->isFeatureSupported(QRhi::ThreeDimensionalTextures);
     caps_.depth_targets = false;
     for (const QRhiTexture::Format format :
          {QRhiTexture::D32F, QRhiTexture::D24, QRhiTexture::D16}) {
@@ -440,7 +441,82 @@ bool RhiRenderDevice::attach(QRhi* rhi, QRhiRenderPassDescriptor* render_pass, i
     if (caps_.depth_targets && !make_shadow_pipelines(no_shadow_target_.pass)) {
         return false;
     }
+    if (caps_.textures_3d && !make_volume_pipeline(render_pass, sample_count)) {
+        return false;
+    }
     return true;
+}
+
+bool RhiRenderDevice::make_volume_pipeline(QRhiRenderPassDescriptor* render_pass,
+                                           int sample_count) {
+    volume_sampler_ = rhi_->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
+                                       QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge,
+                                       QRhiSampler::ClampToEdge);
+    volume_sampler_->create();
+    depth_sampler_ = rhi_->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None,
+                                      QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge);
+    depth_sampler_->create();
+    blank_3d_ = rhi_->newTexture(QRhiTexture::RGBA8, 1, 1, 1, 1, QRhiTexture::ThreeDimensional);
+    blank_3d_->create();
+    const std::uint8_t none[4] = {0, 0, 0, 255}; // no value
+    batch()->uploadTexture(blank_3d_, QRhiTextureUploadDescription(QRhiTextureUploadEntry(
+                                          0, 0, QRhiTextureSubresourceUploadDescription(none, 4))));
+    volume_layout_srb_ = make_volume_srb(blank_3d_, layout_texture_, layout_texture_);
+    // A rectangle from the vertex index; the colour the ray gathered is premultiplied
+    volume_pipeline_ = make_pipeline("volume", render_pass, sample_count);
+    if (!volume_pipeline_) {
+        return false;
+    }
+    volume_pipeline_->setTopology(QRhiGraphicsPipeline::TriangleStrip);
+    volume_pipeline_->setVertexInputLayout(QRhiVertexInputLayout());
+    volume_pipeline_->setShaderResourceBindings(volume_layout_srb_);
+    volume_pipeline_->setDepthTest(false);
+    volume_pipeline_->setDepthWrite(false);
+    QRhiGraphicsPipeline::TargetBlend premultiplied;
+    premultiplied.enable = true;
+    premultiplied.srcColor = QRhiGraphicsPipeline::One;
+    premultiplied.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+    premultiplied.srcAlpha = QRhiGraphicsPipeline::One;
+    premultiplied.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+    volume_pipeline_->setTargetBlends({premultiplied});
+    if (!volume_pipeline_->create()) {
+        error = "could not create the volume pipeline";
+        return false;
+    }
+    return true;
+}
+
+QRhiShaderResourceBindings*
+RhiRenderDevice::make_volume_srb(QRhiTexture* values, QRhiTexture* table, QRhiTexture* depth) {
+    QRhiShaderResourceBindings* srb = rhi_->newShaderResourceBindings();
+    srb->setBindings({QRhiShaderResourceBinding::uniformBuffer(0, both_stages(), frame_buffer_),
+                      QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
+                          1, both_stages(), draw_buffer_, DRAW_BLOCK_BYTES),
+                      QRhiShaderResourceBinding::sampledTexture(
+                          2, QRhiShaderResourceBinding::FragmentStage, values, volume_sampler_),
+                      QRhiShaderResourceBinding::sampledTexture(
+                          6, QRhiShaderResourceBinding::FragmentStage, table, flat_sampler_),
+                      QRhiShaderResourceBinding::sampledTexture(
+                          7, QRhiShaderResourceBinding::FragmentStage, depth, depth_sampler_)});
+    srb->create();
+    return srb;
+}
+
+QRhiShaderResourceBindings* RhiRenderDevice::volume_srb_for(const gd::DrawCommand& draw) {
+    const auto key = std::make_tuple(draw.texture, draw.table_texture, draw.depth_texture);
+    const auto found = volume_srbs_.find(key);
+    if (found != volume_srbs_.end()) {
+        return found->second;
+    }
+    auto texture_or = [&](int handle, QRhiTexture* none) {
+        const auto it = handle != 0 ? textures_.find(handle) : textures_.end();
+        return it != textures_.end() ? it->second : none;
+    };
+    QRhiShaderResourceBindings* srb = make_volume_srb(
+        texture_or(draw.texture, blank_3d_), texture_or(draw.table_texture, layout_texture_),
+        texture_or(draw.depth_texture, layout_texture_));
+    volume_srbs_[key] = srb;
+    return srb;
 }
 
 std::pair<QRhiTexture*, RhiRenderDevice::DepthTarget>
@@ -528,6 +604,10 @@ void RhiRenderDevice::release() {
         delete srb;
     }
     model_srbs_.clear();
+    for (auto& [key, srb] : volume_srbs_) {
+        delete srb;
+    }
+    volume_srbs_.clear();
     for (auto& [handle, buffer] : buffers_) {
         delete buffer;
     }
@@ -578,10 +658,20 @@ void RhiRenderDevice::release() {
                                  model_translucent_pipeline_,
                                  model_shadow_pipeline_,
                                  model_srb_,
-                                 repeat_sampler_};
+                                 repeat_sampler_,
+                                 volume_pipeline_,
+                                 volume_layout_srb_,
+                                 blank_3d_,
+                                 volume_sampler_,
+                                 depth_sampler_};
     for (QRhiResource* resource : resources) {
         delete resource;
     }
+    volume_pipeline_ = nullptr;
+    volume_layout_srb_ = nullptr;
+    blank_3d_ = nullptr;
+    volume_sampler_ = nullptr;
+    depth_sampler_ = nullptr;
     model_pipeline_ = nullptr;
     model_translucent_pipeline_ = nullptr;
     model_shadow_pipeline_ = nullptr;
@@ -706,8 +796,49 @@ int RhiRenderDevice::create_depth_target(int width, int height) {
     return handle;
 }
 
+int RhiRenderDevice::create_texture_3d(int width, int height, int depth,
+                                       std::span<const std::uint8_t> rgba) {
+    if (!caps_.textures_3d || width < 1 || height < 1 || depth < 1 ||
+        rgba.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height) *
+                           static_cast<std::size_t>(depth) * 4) {
+        return 0;
+    }
+    QRhiTexture* texture = rhi_->newTexture(QRhiTexture::RGBA8, width, height, depth, 1,
+                                            QRhiTexture::ThreeDimensional);
+    if (!texture->create()) {
+        delete texture;
+        return 0;
+    }
+    // A slice is a layer; the descriptions copy the bytes
+    const std::size_t slice =
+        static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+    std::vector<QRhiTextureUploadEntry> entries;
+    entries.reserve(static_cast<std::size_t>(depth));
+    for (int z = 0; z < depth; ++z) {
+        entries.emplace_back(
+            z, 0,
+            QRhiTextureSubresourceUploadDescription(
+                rgba.data() + static_cast<std::size_t>(z) * slice, static_cast<quint32>(slice)));
+    }
+    QRhiTextureUploadDescription description;
+    description.setEntries(entries.begin(), entries.end());
+    batch()->uploadTexture(texture, description);
+    const int handle = new_handle();
+    textures_[handle] = texture;
+    return handle;
+}
+
 void RhiRenderDevice::destroy_texture(int handle) {
     mipmapped_.erase(handle);
+    for (auto it = volume_srbs_.begin(); it != volume_srbs_.end();) {
+        const auto& [values, table, depth] = it->first;
+        if (values == handle || table == handle || depth == handle) {
+            doomed_.push_back(it->second);
+            it = volume_srbs_.erase(it);
+        } else {
+            ++it;
+        }
+    }
     const auto srb = srbs_.find(handle);
     if (srb != srbs_.end()) {
         doomed_.push_back(srb->second);
@@ -1015,6 +1146,11 @@ void RhiRenderDevice::run_draws(QRhiCommandBuffer* cb, const std::vector<gd::Dra
             case gd::PIPELINE_MODEL_SHADOW:
                 cb->setGraphicsPipeline(model_shadow_pipeline_);
                 break;
+            case gd::PIPELINE_VOLUME:
+                if (volume_pipeline_) {
+                    cb->setGraphicsPipeline(volume_pipeline_);
+                }
+                break;
             default:
                 cb->setGraphicsPipeline(surface_pipeline_);
             }
@@ -1057,12 +1193,20 @@ void RhiRenderDevice::run_draws(QRhiCommandBuffer* cb, const std::vector<gd::Dra
                                QRhiCommandBuffer::IndexUInt32);
             cb->drawIndexed(static_cast<quint32>(draw.index_count),
                             static_cast<quint32>(draw.instance_count));
+        } else if (current == gd::PIPELINE_VOLUME) {
+            if (volume_pipeline_) {
+                cb->setShaderResources(volume_srb_for(draw), 1, &slot);
+                cb->draw(4);
+            }
         } else if (current == gd::PIPELINE_SURFACE_SHADOW || current == gd::PIPELINE_MESH_SHADOW) {
             cb->setShaderResources(shadow_srb_, 1, &slot);
             const QRhiCommandBuffer::VertexInput input = {buffers_.at(draw.vertex_buffer), 0};
-            const auto indices = current == gd::PIPELINE_MESH_SHADOW
-                                     ? QRhiCommandBuffer::IndexUInt32
-                                     : QRhiCommandBuffer::IndexUInt16;
+            // The tiles' indices are uint16; an image's or a grid's in the air (the camera's
+            // depth pass draws them too) and the meshes' uint32
+            const auto indices =
+                current == gd::PIPELINE_MESH_SHADOW || index32_.contains(draw.index_buffer)
+                    ? QRhiCommandBuffer::IndexUInt32
+                    : QRhiCommandBuffer::IndexUInt16;
             cb->setVertexInput(0, 1, &input, buffers_.at(draw.index_buffer), 0, indices);
             cb->drawIndexed(static_cast<quint32>(draw.index_count));
         } else if (current == gd::PIPELINE_OVERLAY) {

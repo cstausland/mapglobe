@@ -15,6 +15,7 @@
 #include <mapglobe/core/globe_depth.hpp>
 #include <mapglobe/core/globe_device.hpp>
 #include <mapglobe/core/globe_editing.hpp>
+#include <mapglobe/core/globe_grids3d.hpp>
 #include <mapglobe/core/globe_images.hpp>
 #include <mapglobe/core/globe_light.hpp>
 #include <mapglobe/core/globe_lines.hpp>
@@ -159,6 +160,13 @@ public:
     globe_meshes::MeshSets meshes;
     globe_images::ImageSets images;
     globe_models::ModelSets models;
+    // 3D grids seen as clouds (globe_grids3d), and the depth targets the camera's depth
+    // pass draws for them, one a depth slice, of the screen's size; made while there are
+    // volumes.
+    globe_grids3d::VolumeSet grids3d;
+    std::vector<int> volume_depth;
+    int volume_depth_width = 0;
+    int volume_depth_height = 0;
     std::unordered_map<std::string, SceneObject> objects;
     std::vector<std::string> object_order; // the ids in the order first added
     std::map<std::string, Overlay> overlays;
@@ -520,6 +528,10 @@ public:
     std::optional<globe_device::RenderPass> shadow_pass(globe_device::RenderDevice& device,
                                                         double near_plane, double far_plane,
                                                         double ground, double max_height);
+    /// The camera's depth targets for this many slices (made or remade at the screen's
+    /// size), while there are volumes and the device has depth targets; else none (those
+    /// there are given back).
+    std::vector<int> volume_depth_targets(globe_device::RenderDevice& device, std::size_t slices);
 
 private:
     SceneListener default_listener_;
