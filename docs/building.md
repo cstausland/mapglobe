@@ -37,8 +37,10 @@ build\msvc\qt\Release\mapglobe_snapshot.exe out.png --lon 16 --lat 64 --height 6
 `mapglobe_demo --check out.png` runs the demo off the screen: it adds the test objects
 and points, waits for the tiles and saves the globe's image. The demo also takes
 `--terrain`, `--place NAME` (a place of its *Go to* menu), `--volume-trial` (a made-up 3D
-grid of a storm, drawn see-through) and `--measure-here SECONDS` (the frame rate where the
-view is, measured that long after the start and written to the log as well).
+grid of a storm, drawn see-through), `--volume-frame lonlat|local|polar` (its frame: a
+lon/lat grid, a local one, or as a radar sees it) and `--measure-here SECONDS` (the frame
+rate where the view is, measured that long after the start and written to the log as
+well). `mapglobe_snapshot` takes the two volume options too.
 
 Options:
 

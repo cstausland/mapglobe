@@ -11,7 +11,7 @@
 //       [--stars] [--star-brightness 1] [--time 2026-12-09T23:36:00Z|unix seconds] [--no-sky]
 //       [--terrain] [--heights folder] [--sun-follows-camera] [--night 0.35] [--shading 1]
 //       [--no-shadows] [--shadow-distance 0] [--exaggeration 1] [--volume-trial]
-//       [--time-frames 0]
+//       [--volume-frame lonlat|local|polar] [--time-frames 0]
 //
 // Waits until every tile the view asks for is loaded, then saves the frame. With
 // QSG_RHI_PREFER_SOFTWARE_RENDERER=1 it draws on WARP (Direct3D 11 in software).
@@ -23,7 +23,8 @@
 // into the temporary folder). --night and
 // --shading are the lit look's night brightness and every shown layer's shading (0 to 1);
 // --exaggeration the vertical exaggeration (1: natural heights).
-// --volume-trial adds the made-up 3D grid (demo_volume.hpp). --time-frames N draws N more
+// --volume-trial adds the made-up 3D grid (demo_volume.hpp) in the frame --volume-frame
+// says (lonlat, local, or polar: as a radar sees it). --time-frames N draws N more
 // frames once everything is loaded and prints the mean time of one, read back (so the GPU's
 // time is in it).
 // --terrain: on the ground of the height sources, those of --heights'
@@ -138,6 +139,7 @@ int main(int argc, char* argv[]) {
     const auto night = value("night", "");
     const auto shading = value("shading", "");
     const auto volume_trial = flag("volume-trial");
+    const auto volume_frame = value("volume-frame", "lonlat");
     const auto time_frames = value("time-frames", "0");
     parser.process(app);
     if (parser.positionalArguments().size() != 1) {
@@ -248,7 +250,8 @@ int main(int argc, char* argv[]) {
         }
     }
     if (parser.isSet(volume_trial)) {
-        view.scene().grids3d.set("volume trial", mapglobe::demo::trial_volume());
+        view.add_object(mapglobe::demo::trial_volume(parser.value(volume_frame).toStdString()),
+                        "volume trial");
     }
     const int mode = parser.value(depth_mode) == QLatin1String("clear")
                          ? mapglobe::globe_depth::DEPTH_CLEAR

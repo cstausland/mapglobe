@@ -30,12 +30,14 @@
 // | ImageItem | its outline (an image overlay) | an image on the ground or in the air |
 // | GridItem | none (its own GeoGridItem) | coloured cells on the ground or in the air |
 // | ModelItem | none (a symbol at its place) | a copy of a glTF model |
+// | Grid3DItem | none | a 3D grid seen through as a cloud (globe_grids3d) |
 
 #pragma once
 
 #include <mapglobe/core/globe_chunks.hpp>
 #include <mapglobe/core/globe_device.hpp>
 #include <mapglobe/core/globe_grids.hpp>
+#include <mapglobe/core/globe_grids3d.hpp>
 #include <mapglobe/core/globe_meshes.hpp>
 #include <mapglobe/core/globe_models.hpp>
 #include <mapglobe/core/globe_terrain.hpp>
@@ -315,8 +317,40 @@ struct ModelItem {
     std::string altitude_mode = "auto";
 };
 
+/// A 3D grid of values seen through as a cloud (globe_grids3d): a grid's frame (lon/lat, local or
+/// polar; globe_grids::Frame, not corners) with a vertical axis, layers x rows x cols cells, their
+/// `levels` layer by layer and row by row (NaN: none). Lon/lat and local frames: layer k at
+/// heights[k] metres (increasing, at least two; no elevations). A polar frame (a radar volume,
+/// levels[sweep][ray][gate]): its columns are gates by slant range along the beam (range0, drange),
+/// which bends with the 4/3 Earth; its rows rays (azimuth0, dazimuth); sweep k at elevations[k]
+/// degrees above the horizon (increasing, at least one; no heights), beam_width degrees wide
+/// (values reach half of it beyond the lowest and the highest sweep), from the antenna at alt
+/// metres. Heights count as altitude_mode says: "msl" (also "auto") or "ellipsoid"; sea level is
+/// taken at the grid's middle. A level of 0 to 1 takes colours[floor(level x n)] of the n colours
+/// (1 to globe_grids3d::MAX_COLOURS, each with its opacity), the last above 1; one below 0
+/// below_colour ("" for none). A colour's opacity is that of opacity_distance metres of it. smooth:
+/// the levels blended between the cells' centres (else each cell one colour). At most
+/// globe_grids3d::MAX_CELLS_ALONG cells along an axis and globe_grids3d::MAX_CELLS in all. Unlit;
+/// it casts no shadows. Drawn after everything else, stopped by the ground and the objects in it.
+/// On a 2D map: nothing (map_outline).
+struct Grid3DItem {
+    globe_grids::Frame frame;
+    int rows = 0;
+    int cols = 0;
+    std::vector<double> heights;
+    std::vector<double> elevations;
+    double beam_width = 1.0;
+    double alt = 0.0;
+    std::vector<float> levels;
+    std::vector<std::string> colours;
+    std::string below_colour;
+    bool smooth = true;
+    double opacity_distance = 1000.0;
+    std::string altitude_mode = "auto";
+};
+
 using Item = std::variant<PointSetItem, LabelItem, ShapeItem, MeshItem, SphereItem, ConeItem,
-                          ImageItem, GridItem, ModelItem>;
+                          ImageItem, GridItem, ModelItem, Grid3DItem>;
 
 /// Throws std::invalid_argument for an item the Python constructors refuse: an unknown
 /// symbol, interpolation or altitude mode, or a top_altitude on an open shape (but a
@@ -381,7 +415,13 @@ std::vector<Part> build_parts(const Item& item, const std::string& object_id, do
                               const globe_terrain::HeightStore* store = nullptr);
 /// The object has parts that reach down to the floor.
 bool reaches_floor(const Item& item);
-/// The item with every height (and a prism's top) multiplied by factor.
+/// A 3D grid as the scene draws it (globe_grids3d): its heights drawn as objects' are
+/// (store: sea level at its middle, and the vertical exaggeration; null: the ellipsoid).
+/// Throws std::invalid_argument as validate does.
+globe_grids3d::Volume volume_of(const Grid3DItem& item,
+                                const globe_terrain::HeightStore* store = nullptr);
+/// The item with every height (and a prism's top) multiplied by factor; a 3D grid as it is
+/// (volume_of draws it exaggerated).
 Item scaled(const Item& item, double factor);
 
 } // namespace mapglobe::globe_objects

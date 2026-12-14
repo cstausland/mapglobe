@@ -27,8 +27,9 @@ public:
     bool check(const QString& path);
     /// Terrain on or off, as the View menu turns it.
     void set_terrain(bool on);
-    /// The volume trial's made-up 3D grid, and the view of it.
-    void add_test_volume();
+    /// The volume trial's made-up 3D grid in a frame (lonlat, local or polar), and the view
+    /// of it.
+    void add_test_volume(const std::string& frame = "lonlat");
     /// Fly to a place of the Go to menu, by its name. Returns false for none of that name.
     bool go_to_place(const QString& name);
     /// The frame rate here: the view swings to the sides and back, without moving. The result

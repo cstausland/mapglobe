@@ -92,22 +92,7 @@ std::array<std::array<double, 2>, 4> cell_corners(const CornerFrame& f, int cols
     return out;
 }
 
-/// Raster points (i, j) of a grid's texture: two float32s each, NaN for none.
-struct Raster {
-    int width = 0;
-    int height = 0;
-    std::array<double, 4> bounds{}; // west, south, east, north
-    std::vector<std::array<float, 2>> values;
-
-    std::array<float, 2>& at(int i, int j) {
-        return values[static_cast<std::size_t>(j) * width + i];
-    }
-    bool set(int i, int j) const {
-        return !std::isnan(values[static_cast<std::size_t>(j) * width + i][0]);
-    }
-    double lon(int i) const { return bounds[0] + i * (bounds[2] - bounds[0]) / (width - 1); }
-    double lat(int j) const { return bounds[3] - j * (bounds[3] - bounds[1]) / (height - 1); }
-};
+using Raster = FrameRaster;
 
 /// A corner frame's cells into the raster: two triangles each, each point inside one the
 /// cell position there (linear between the corners'); then the points next to them that
@@ -586,6 +571,67 @@ std::optional<std::array<double, 2>> GridTexture::raster_at(double lon, double l
     return std::nullopt;
 }
 
+FrameRaster frame_raster(const GridFrame& frame) {
+    Raster raster;
+    const std::optional<std::array<double, 4>> bounds =
+        frame.frame().index() != 0 ? frame.bounds() : std::nullopt;
+    if (!bounds) {
+        return raster;
+    }
+    raster.bounds = *bounds;
+    // Not a point or a line
+    raster.bounds[2] = std::max(raster.bounds[2], raster.bounds[0] + 1e-9);
+    raster.bounds[3] = std::max(raster.bounds[3], raster.bounds[1] + 1e-9);
+    if (frame.corners()) {
+        // About CORNER_RASTER points a cell each way, as wide as the bounds are
+        long long cells = 0;
+        for (int row = 0; row < frame.rows(); ++row) {
+            for (int col = 0; col < frame.cols(); ++col) {
+                cells += frame.has_corners(col, row) ? 1 : 0;
+            }
+        }
+        const double middle = radians(0.5 * (raster.bounds[1] + raster.bounds[3]));
+        const double across =
+            (raster.bounds[2] - raster.bounds[0]) * std::max(std::cos(middle), 0.01);
+        const double down = raster.bounds[3] - raster.bounds[1];
+        const double points = static_cast<double>(cells) * CORNER_RASTER * CORNER_RASTER;
+        raster.width = std::clamp(
+            static_cast<int>(std::lround(std::sqrt(points * across / down))) + 1, 2, MAX_RASTER);
+        raster.height = std::clamp(
+            static_cast<int>(std::lround(std::sqrt(points * down / across))) + 1, 2, MAX_RASTER);
+    } else {
+        raster.width = RASTER_POINTS;
+        raster.height = RASTER_POINTS;
+    }
+    raster.values.assign(
+        static_cast<std::size_t>(raster.width) * raster.height,
+        {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN()});
+    if (const auto* polar = std::get_if<PolarFrame>(&frame.frame())) {
+        raster.kind = RASTER_POLAR;
+        for (int j = 0; j < raster.height; ++j) {
+            for (int i = 0; i < raster.width; ++i) {
+                const gl::GeodesicInverse g = gl::wgs84_inverse(
+                    polar->center_lon, polar->center_lat, raster.lon(i), raster.lat(j));
+                const double a = radians(g.azimuth);
+                raster.at(i, j) = {static_cast<float>(g.distance * std::sin(a)),
+                                   static_cast<float>(g.distance * std::cos(a))};
+            }
+        }
+    } else if (frame.corners()) {
+        raster.kind = RASTER_CELLS;
+        rasterize_corners(frame, raster);
+    } else {
+        raster.kind = RASTER_CELLS;
+        for (int j = 0; j < raster.height; ++j) {
+            for (int i = 0; i < raster.width; ++i) {
+                const auto [fx, fy] = frame.cell_position(raster.lon(i), raster.lat(j));
+                raster.at(i, j) = {static_cast<float>(fx), static_cast<float>(fy)};
+            }
+        }
+    }
+    return raster;
+}
+
 GridTexture grid_texture(const GridFrame& frame, std::span<const float> levels,
                          std::span<const gd::Rgba> colours, const gd::Rgba& below, bool ground) {
     if (static_cast<long long>(levels.size()) != frame.cells()) {
@@ -599,63 +645,9 @@ GridTexture grid_texture(const GridFrame& frame, std::span<const float> levels,
     GridTexture out;
     out.table_row = static_cast<int>((frame.cells() + width - 1) / width);
     out.colours = static_cast<int>(colours.size());
-    Raster raster;
-    const std::optional<std::array<double, 4>> bounds =
-        ground && frame.frame().index() != 0 ? frame.bounds() : std::nullopt;
-    if (bounds) {
-        raster.bounds = *bounds;
-        // Not a point or a line
-        raster.bounds[2] = std::max(raster.bounds[2], raster.bounds[0] + 1e-9);
-        raster.bounds[3] = std::max(raster.bounds[3], raster.bounds[1] + 1e-9);
-        if (frame.corners()) {
-            // About CORNER_RASTER points a cell each way, as wide as the bounds are
-            long long cells = 0;
-            for (int row = 0; row < frame.rows(); ++row) {
-                for (int col = 0; col < frame.cols(); ++col) {
-                    cells += frame.has_corners(col, row) ? 1 : 0;
-                }
-            }
-            const double middle = radians(0.5 * (raster.bounds[1] + raster.bounds[3]));
-            const double across =
-                (raster.bounds[2] - raster.bounds[0]) * std::max(std::cos(middle), 0.01);
-            const double down = raster.bounds[3] - raster.bounds[1];
-            const double points = static_cast<double>(cells) * CORNER_RASTER * CORNER_RASTER;
-            raster.width =
-                std::clamp(static_cast<int>(std::lround(std::sqrt(points * across / down))) + 1, 2,
-                           MAX_RASTER);
-            raster.height =
-                std::clamp(static_cast<int>(std::lround(std::sqrt(points * down / across))) + 1, 2,
-                           MAX_RASTER);
-        } else {
-            raster.width = RASTER_POINTS;
-            raster.height = RASTER_POINTS;
-        }
-        raster.values.assign(
-            static_cast<std::size_t>(raster.width) * raster.height,
-            {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN()});
-        if (const auto* polar = std::get_if<PolarFrame>(&frame.frame())) {
-            out.raster_kind = RASTER_POLAR;
-            for (int j = 0; j < raster.height; ++j) {
-                for (int i = 0; i < raster.width; ++i) {
-                    const gl::GeodesicInverse g = gl::wgs84_inverse(
-                        polar->center_lon, polar->center_lat, raster.lon(i), raster.lat(j));
-                    const double a = radians(g.azimuth);
-                    raster.at(i, j) = {static_cast<float>(g.distance * std::sin(a)),
-                                       static_cast<float>(g.distance * std::cos(a))};
-                }
-            }
-        } else if (frame.corners()) {
-            out.raster_kind = RASTER_CELLS;
-            rasterize_corners(frame, raster);
-        } else {
-            out.raster_kind = RASTER_CELLS;
-            for (int j = 0; j < raster.height; ++j) {
-                for (int i = 0; i < raster.width; ++i) {
-                    const auto [fx, fy] = frame.cell_position(raster.lon(i), raster.lat(j));
-                    raster.at(i, j) = {static_cast<float>(fx), static_cast<float>(fy)};
-                }
-            }
-        }
+    const Raster raster = ground ? frame_raster(frame) : Raster{};
+    out.raster_kind = raster.kind;
+    if (raster.kind != RASTER_NONE) {
         out.raster_row = out.table_row + 1;
         out.raster_width = raster.width;
         out.raster_height = raster.height;

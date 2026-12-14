@@ -83,6 +83,64 @@ gimg::ImagePlace place_of(const ImageItem& image) {
     return image.box ? gimg::box_place(*image.box) : gimg::corners_place(*image.corners);
 }
 
+/// A 3D grid's volume without its levels (volume_of adds them), checked but for them.
+globe_grids3d::Volume volume_shape(const Grid3DItem& item,
+                                   const globe_terrain::HeightStore* store) {
+    for (const std::string& colour : item.colours) {
+        if (!globe_tiles::parse_colour(colour)) {
+            throw std::invalid_argument("a 3D grid's colours must be #rrggbb or #aarrggbb");
+        }
+    }
+    if (!item.below_colour.empty() && !globe_tiles::parse_colour(item.below_colour)) {
+        throw std::invalid_argument("a 3D grid's below_colour must be #rrggbb, #aarrggbb or "
+                                    "empty");
+    }
+    if (item.altitude_mode != "auto" && item.altitude_mode != "msl" &&
+        item.altitude_mode != "ellipsoid") {
+        throw std::invalid_argument("a 3D grid's altitude_mode must be auto, msl or ellipsoid");
+    }
+    globe_grids3d::Volume v;
+    v.frame = item.frame;
+    v.rows = item.rows;
+    v.cols = item.cols;
+    v.heights = item.heights;
+    v.elevations = item.elevations;
+    v.beam_width = item.beam_width;
+    v.antenna = item.alt;
+    for (const std::string& colour : item.colours) {
+        v.colours.push_back(colour_or(colour, {0.0, 0.0, 0.0, 0.0}));
+    }
+    v.below = colour_or(item.below_colour, {0.0, 0.0, 0.0, 0.0});
+    v.smooth = item.smooth;
+    v.opacity_distance = item.opacity_distance;
+    globe_grids3d::check(v, item.levels.size());
+    // Drawn as objects' heights are: times the exaggeration, above sea level (msl), or
+    // moved with it as drawn about it (ellipsoid); sea level at the grid's middle
+    const double factor = store != nullptr ? store->exaggeration() : 1.0;
+    double sea = 0.0;
+    if (store != nullptr && store->layer()) {
+        double lon = 0.0;
+        double lat = 0.0;
+        if (const auto* p = std::get_if<globe_grids::PolarFrame>(&item.frame)) {
+            lon = p->center_lon;
+            lat = p->center_lat;
+        } else {
+            const globe_grids::GridFrame frame(item.frame, item.rows, item.cols);
+            const auto middle = frame.cell_lonlat(0.5 * (item.cols - 1), 0.5 * (item.rows - 1));
+            lon = middle[0];
+            lat = middle[1];
+        }
+        const double lons[1] = {lon};
+        const double lats[1] = {lat};
+        double seas[1] = {0.0};
+        store->sea_level(lons, lats, seas);
+        sea = seas[0];
+    }
+    v.height_scale = factor;
+    v.height_offset = item.altitude_mode == "ellipsoid" ? (1.0 - factor) * sea : sea;
+    return v;
+}
+
 /// The item's heights are all 0.
 bool heights_zero(const Item& item) {
     if (const auto* points = std::get_if<PointSetItem>(&item)) {
@@ -109,6 +167,9 @@ bool heights_zero(const Item& item) {
     }
     if (const auto* model = std::get_if<ModelItem>(&item)) {
         return model->alt == 0.0;
+    }
+    if (std::holds_alternative<Grid3DItem>(item)) {
+        return false; // never on the ground
     }
     return all_zero(std::get<MeshItem>(item).points);
 }
@@ -454,6 +515,8 @@ void validate(const Item& item) {
         if (!finite({grid->alt}) || !(grid->opacity >= 0.0 && grid->opacity <= 1.0)) {
             throw std::invalid_argument("a grid's alt must be a number, its opacity 0 to 1");
         }
+    } else if (const auto* grid3d = std::get_if<Grid3DItem>(&item)) {
+        volume_shape(*grid3d, nullptr);
     } else if (const auto* model = std::get_if<ModelItem>(&item)) {
         if (model->model.empty()) {
             throw std::invalid_argument("a model needs its file");
@@ -699,6 +762,12 @@ std::vector<Part> shape_fill(const ShapeItem& item, const std::string& object_id
     return parts;
 }
 
+globe_grids3d::Volume volume_of(const Grid3DItem& item, const globe_terrain::HeightStore* store) {
+    globe_grids3d::Volume v = volume_shape(item, store);
+    v.levels = item.levels;
+    return v;
+}
+
 bool reaches_floor(const Item& item) {
     if (const auto* shape = std::get_if<ShapeItem>(&item)) {
         return shape->extrude || shape->top_altitude.has_value();
@@ -735,6 +804,8 @@ Item scaled(const Item& item, double factor) {
                 if (i.top_altitude) {
                     *i.top_altitude *= factor;
                 }
+            } else if constexpr (std::is_same_v<T, Grid3DItem>) {
+                // as it is: volume_of draws it exaggerated
             } else {
                 scale(i.points);
             }
@@ -746,6 +817,9 @@ Item scaled(const Item& item, double factor) {
 std::vector<Part> build_parts(const Item& given, const std::string& object_id, double floor,
                               const globe_terrain::HeightStore* store) {
     validate(given);
+    if (std::holds_alternative<Grid3DItem>(given)) {
+        return {}; // the scene's volumes draw it (volume_of)
+    }
     // Exaggerated: the heights times the factor, then what they count from
     // added as drawn (the store's ground; sea level, which stays where it is)
     const double factor = store != nullptr ? store->exaggeration() : 1.0;

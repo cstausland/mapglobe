@@ -3060,6 +3060,21 @@ TEST_CASE("vertical exaggeration in the scene: the terrain, objects and sets mad
     mast.points = {{-111.0, 12.0, 100.0}};
     mast.altitude_mode = "relative";
     scene.add_object(mast, "mast");
+    go::Grid3DItem cloud; // a 3D grid above sea level at its middle (-113, 11)
+    cloud.frame = mapglobe::globe_grids::LonLatFrame{-113.5, 10.5, 0.5, 0.5};
+    cloud.cols = 3;
+    cloud.rows = 3;
+    cloud.heights = {1000.0, 2000.0};
+    cloud.levels.assign(18, 0.5f);
+    cloud.colours = {"#80ff0000"};
+    scene.add_object(cloud, "cloud");
+    go::Grid3DItem thin = cloud; // and one above the ellipsoid
+    thin.altitude_mode = "ellipsoid";
+    scene.add_object(thin, "thin");
+    const auto volume = [&](const char* id) -> const mapglobe::globe_grids3d::Volume& {
+        return scene.grids3d.entries.at(id).volume;
+    };
+    CHECK(volume("cloud").height_offset == 0.0); // no terrain yet: the ellipsoid
     const std::vector<double> line_lons = {-118.0, -106.0};
     const std::vector<double> line_lats = {8.0, 15.0};
     const std::vector<std::int64_t> line_starts = {0};
@@ -3109,6 +3124,9 @@ TEST_CASE("vertical exaggeration in the scene: the terrain, objects and sets mad
     const double dot_sea = world.geoid->height(-114.0, 10.0);
     CHECK(height_of("pin", "points") == 30000.0 + pin_sea);
     CHECK(dot_height_now() == 15000.0);
+    CHECK(volume("cloud").height_offset == doctest::Approx(pin_sea));
+    CHECK(volume("cloud").height_scale == 1.0);
+    CHECK(volume("thin").height_offset == 0.0);
     // The ground under the middle of the view, drawn
     const std::optional<Vec3> middle = scene.ground_under(camera, 400.0, 300.0);
     REQUIRE(middle.has_value());
@@ -3140,6 +3158,10 @@ TEST_CASE("vertical exaggeration in the scene: the terrain, objects and sets mad
     CHECK(height_of("mast", "points") ==
           doctest::Approx(scene.heights.ground_height(-111.0, 12.0) + 200.0).epsilon(1e-12));
     CHECK(dot_height_now() == doctest::Approx(dot_sea + 2.0 * (15000.0 - dot_sea)).epsilon(1e-12));
+    CHECK(volume("cloud").height_offset == doctest::Approx(pin_sea));
+    CHECK(volume("cloud").height_scale == 2.0);
+    CHECK(volume("thin").height_offset == doctest::Approx(-pin_sea)); // sea level stays
+    CHECK(volume("thin").height_scale == 2.0);
     for (const auto& [h, s] : line_heights()) {
         CHECK(h - (s + 2.0 * (20000.0 - s)) >= -1e-6);
         CHECK(h - (s + 2.0 * (20000.0 - s)) < 2000.0); // the chords' lift
@@ -3182,6 +3204,8 @@ TEST_CASE("vertical exaggeration in the scene: the terrain, objects and sets mad
     // Natural again: as before
     scene.set_vertical_exaggeration(1.0);
     CHECK(height_of("pin", "points") == 30000.0 + pin_sea);
+    CHECK(volume("cloud").height_scale == 1.0);
+    CHECK(volume("thin").height_offset == 0.0);
     CHECK(dot_height_now() == 15000.0);
     for (const auto& [h, s] : line_heights()) {
         CHECK(h - 20000.0 >= -1e-6);

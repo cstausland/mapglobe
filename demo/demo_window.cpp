@@ -242,9 +242,17 @@ void DemoWindow::build_menus() {
     QAction* models = tests_menu->addAction(QStringLiteral(
         "Models: glTF copies with moving parts, a minimum size, seen through, in the air"));
     connect(models, &QAction::triggered, this, [this]() { add_test_models(); });
-    QAction* volume = tests_menu->addAction(QStringLiteral(
-        "Volume trial: a made-up storm over Lofoten (a 3D grid, 4.8 million cells)"));
-    connect(volume, &QAction::triggered, this, [this]() { add_test_volume(); });
+    QMenu* volumes = tests_menu->addMenu(QStringLiteral("Volume trial: a made-up storm over "
+                                                        "Lofoten (a 3D grid)"));
+    const std::pair<const char*, const char*> frames[] = {
+        {"lonlat", "In a lon/lat frame (4.8 million cells)"},
+        {"local", "In a local frame, turned 30 degrees (3 million cells)"},
+        {"polar", "As a radar sees it: a polar frame of 11 sweeps (1.6 million cells)"}};
+    for (const auto& [frame, text] : frames) {
+        const std::string name = frame;
+        connect(volumes->addAction(QString::fromUtf8(text)), &QAction::triggered, this,
+                [this, name]() { add_test_volume(name); });
+    }
     QAction* points =
         tests_menu->addAction(QStringLiteral("Points: 100 000 random points on the ground"));
     connect(points, &QAction::triggered, this, [this]() { add_test_points(); });
@@ -326,11 +334,10 @@ void DemoWindow::add_test_models() {
         view_of(MODELS_VIEW[0], MODELS_VIEW[1], MODELS_VIEW[2], MODELS_VIEW[3], MODELS_VIEW[4]));
 }
 
-void DemoWindow::add_test_volume() {
-    view().scene().grids3d.set("volume trial", trial_volume());
+void DemoWindow::add_test_volume(const std::string& frame) {
+    add_tests({{"volume trial", trial_volume(frame)}});
     view().apply_view_state(
         view_of(VOLUME_VIEW[0], VOLUME_VIEW[1], VOLUME_VIEW[2], VOLUME_VIEW[3], VOLUME_VIEW[4]));
-    view().scene().host.request_redraw();
 }
 
 void DemoWindow::add_tests(
@@ -391,8 +398,6 @@ void DemoWindow::add_test_points() {
 void DemoWindow::remove_test_objects() {
     view().remove_lines("test flight path");
     view().remove_points("test points");
-    view().scene().grids3d.remove("volume trial");
-    view().scene().host.request_redraw();
     for (const std::string& object_id : test_object_ids_) {
         view().remove_object_id(object_id);
     }

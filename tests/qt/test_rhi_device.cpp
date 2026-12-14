@@ -9,7 +9,7 @@
 
 #include <mapglobe/core/globe_atmosphere.hpp>
 #include <mapglobe/core/globe_device.hpp>
-#include <mapglobe/core/globe_grids3d.hpp>
+#include <mapglobe/core/globe_grids.hpp>
 #include <mapglobe/core/globe_math.hpp>
 #include <mapglobe/core/globe_models.hpp>
 #include <mapglobe/core/globe_objects.hpp>
@@ -1081,21 +1081,22 @@ TEST_CASE("GlobeView: a volume seen through, its rays stopped by a wall in it") 
     REQUIRE(qBlue(before.pixel(x, y)) > 200);
     REQUIRE(qRed(before.pixel(x - 40, y)) < 30);
 
-    mapglobe::globe_grids3d::Volume cloud;
-    cloud.frame = {10.0, 60.0, 0.01, 0.01};
+    mapglobe::globe_objects::Grid3DItem cloud;
+    cloud.frame = mapglobe::globe_grids::LonLatFrame{10.0, 60.0, 0.01, 0.01};
     cloud.cols = 21;
     cloud.rows = 11;
     cloud.heights = {250.0, 750.0, 1250.0, 1750.0};
     cloud.levels.assign(21 * 11 * 4, 0.5f);
-    cloud.colours = {{1.0, 0.0, 0.0, 0.1}};
-    view.scene().grids3d.set("cloud", cloud);
+    cloud.colours = {"#1aff0000"};
+    view.add_object(cloud, "cloud");
     const QImage after = frame_image();
     const QRgb beside = after.pixel(x - 40, y);
     const QRgb on_wall = after.pixel(x, y);
     CAPTURE(qRed(beside));
     CAPTURE(qRed(on_wall));
     CAPTURE(qBlue(on_wall));
-    // About 1 - 0.9^12.2 = 0.72 of red beside it, 1 - 0.9^6.1 = 0.47 over the wall
+    // About 1 - 0.9^12.2 = 0.72 of red beside it, 1 - 0.9^6.1 = 0.47 over the wall (the
+    // colour's opacity 0x1a / 255, about 0.1)
     CHECK(qRed(beside) > 160);
     CHECK(qRed(beside) < 210);
     CHECK(qRed(on_wall) > 95);
@@ -1103,8 +1104,80 @@ TEST_CASE("GlobeView: a volume seen through, its rays stopped by a wall in it") 
     CHECK(qBlue(on_wall) > 110);
     CHECK(qBlue(on_wall) < 160);
 
-    view.scene().grids3d.remove("cloud");
+    view.remove_object_id("cloud");
     CHECK(qRed(frame_image().pixel(x - 40, y)) < 30);
+    view.release_resources();
+    view.shutdown();
+    CHECK(rhi->isDeviceLost() == false);
+}
+
+// A radar's volume seen from straight above its centre, north up: 36 rays of 10 degrees, those
+// from 0 to 90 degrees blue (0.9), the others red (0.1), opaque. North, between its last ray
+// and its first, the levels blend across the seam to about 0.5 (green; the middle of the view
+// is half a pixel, about 1 degree, east of north there); south and west red, north-east blue.
+TEST_CASE("GlobeView: a radar's volume blends across the seam between its last ray and its "
+          "first") {
+    const QSize size(200, 120);
+    Offscreen offscreen(size);
+    QRhi* rhi = offscreen.rhi.get();
+    if (rhi->backend() == QRhi::Null) {
+        return; // no pixels to look at
+    }
+    GlobeView view;
+    view.set_sky(false);
+    mapglobe::globe_scene::ViewState state;
+    state.lon = 10.0;
+    state.lat = 60.0;
+    state.height = 30000.0;
+    state.heading = 0.0;
+    state.tilt = 0.0;
+    view.apply_view_state(state);
+    mapglobe::globe_objects::Grid3DItem radar;
+    radar.frame = mapglobe::globe_grids::PolarFrame{10.0, 60.0, 250.0, 500.0, 5.0, 10.0};
+    radar.cols = 100;
+    radar.rows = 36;
+    radar.elevations = {10.0};
+    radar.beam_width = 20.0;
+    for (int ray = 0; ray < 36; ++ray) {
+        radar.levels.insert(radar.levels.end(), 100, ray < 9 ? 0.9f : 0.1f);
+    }
+    radar.colours = {"#ffff0000", "#ff00ff00", "#ff0000ff"};
+    radar.opacity_distance = 100.0;
+    view.add_object(radar, "radar");
+    view.initialize(rhi, offscreen.target.get(), 1, size.width(), size.height());
+    QRhiCommandBuffer* cb = nullptr;
+    REQUIRE(rhi->beginOffscreenFrame(&cb) == QRhi::FrameOpSuccess);
+    view.render(cb, offscreen.target.get());
+    QRhiReadbackResult result;
+    QRhiResourceUpdateBatch* readback = rhi->nextResourceUpdateBatch();
+    readback->readBackTexture({offscreen.colour.get()}, &result);
+    cb->resourceUpdate(readback);
+    REQUIRE(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess);
+    QImage image =
+        QImage(reinterpret_cast<const uchar*>(result.data.constData()), result.pixelSize.width(),
+               result.pixelSize.height(), QImage::Format_RGBA8888)
+            .copy();
+    if (rhi->isYUpInFramebuffer()) {
+        image = image.flipped(Qt::Vertical);
+    }
+    const int x = size.width() / 2;
+    const int y = size.height() / 2;
+    const auto is = [&](int px, int py, int channel) {
+        const QRgb c = image.pixel(px, py);
+        const int values[3] = {qRed(c), qGreen(c), qBlue(c)};
+        CAPTURE(px);
+        CAPTURE(py);
+        CAPTURE(values[0]);
+        CAPTURE(values[1]);
+        CAPTURE(values[2]);
+        for (int k = 0; k < 3; ++k) {
+            CHECK((k == channel ? values[k] > 150 : values[k] < 100));
+        }
+    };
+    is(x, y - 30, 1);      // north: the seam
+    is(x, y + 30, 0);      // south
+    is(x - 30, y, 0);      // west
+    is(x + 21, y - 21, 2); // north-east
     view.release_resources();
     view.shutdown();
     CHECK(rhi->isDeviceLost() == false);

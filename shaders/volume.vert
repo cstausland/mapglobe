@@ -19,10 +19,10 @@ layout(std140, binding = 1) uniform Draw {
     vec4 vertical;
     vec4 depth;
     vec4 options;
-    vec4 reserved0;
-    vec4 reserved1;
-    vec4 reserved2;
-    vec4 reserved3;
+    vec4 heights;
+    vec4 raster;
+    vec4 raster_size;
+    vec4 wrap;
 } draw;
 
 void main()

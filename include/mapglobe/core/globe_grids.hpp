@@ -28,6 +28,7 @@
 #include <mapglobe/core/vec.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -153,6 +154,34 @@ private:
 /// gap between them left out (west -180 to 180, east above it), or -180 and 180 when they
 /// leave none.
 std::array<double, 2> lon_cover(std::vector<std::array<double, 2>> spans);
+
+/// Where a frame that is not regular in longitude and latitude puts its cells, at points in
+/// longitude and latitude: width x height points over bounds (west, south, east, north; the
+/// first point at the north west), row by row, two floats each (NaN for none): a local or
+/// corner frame's cell positions (kind RASTER_CELLS), a polar frame's east and north metres
+/// from its centre (RASTER_POLAR, whose range and azimuth are taken from them).
+struct FrameRaster {
+    int kind = RASTER_NONE;
+    int width = 0;
+    int height = 0;
+    std::array<double, 4> bounds{};
+    std::vector<std::array<float, 2>> values;
+
+    std::array<float, 2>& at(int i, int j) {
+        return values[static_cast<std::size_t>(j) * static_cast<std::size_t>(width) +
+                      static_cast<std::size_t>(i)];
+    }
+    bool set(int i, int j) const {
+        return !std::isnan(values[static_cast<std::size_t>(j) * static_cast<std::size_t>(width) +
+                                  static_cast<std::size_t>(i)][0]);
+    }
+    double lon(int i) const { return bounds[0] + i * (bounds[2] - bounds[0]) / (width - 1); }
+    double lat(int j) const { return bounds[3] - j * (bounds[3] - bounds[1]) / (height - 1); }
+};
+/// A frame's raster: RASTER_POINTS each way for a local or polar frame, about CORNER_RASTER
+/// a cell each way for a corner frame; none (RASTER_NONE) for a lon/lat frame, and for a
+/// corner frame without a cell that has its four corners.
+FrameRaster frame_raster(const GridFrame& frame);
 
 /// A grid's texture (RGBA8, TEXTURE_WIDTH across, top row first) and where its parts are in
 /// it, each read in texels left to right and row by row from its first row:

@@ -1,16 +1,19 @@
 // The MapGlobe demo window: mapglobe_demo [tiles folder] [--terrain] [--place NAME]
-// [--volume-trial] [--measure-here SECONDS], or mapglobe_demo --check out.png
+// [--volume-trial] [--volume-frame lonlat|local|polar] [--measure-here SECONDS], or
+// mapglobe_demo --check out.png
 //
 // The tiles folder holds a basemaps.json (see tools/make_natural_earth_tiles.py). Without
 // one, the bundled Natural Earth base layer is shown. --terrain starts with terrain on, and
-// --place at a place of the Go to menu, --volume-trial at the made-up 3D grid; --measure-here
-// measures the frame rate where the view is, SECONDS after the start (in the browser, the
-// page passes them as the arguments of qtLoad).
+// --place at a place of the Go to menu, --volume-trial at the made-up 3D grid (in the frame
+// --volume-frame says, lon/lat when left out); --measure-here measures the frame rate where
+// the view is, SECONDS after the start (in the browser, the page passes them as the
+// arguments of qtLoad).
 
 #include "demo_window.hpp"
 
 #include <QApplication>
 #include <QTimer>
+#include <string>
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
@@ -26,6 +29,7 @@ int main(int argc, char* argv[]) {
     bool terrain = false;
     QString place;
     bool volume_trial = false;
+    std::string volume_frame = "lonlat";
     int measure_after_ms = -1;
     for (int i = 1; i < argc; ++i) {
         const QString arg = QString::fromLocal8Bit(argv[i]);
@@ -33,6 +37,8 @@ int main(int argc, char* argv[]) {
             terrain = true;
         } else if (arg == QLatin1String("--volume-trial")) {
             volume_trial = true;
+        } else if (arg == QLatin1String("--volume-frame") && i + 1 < argc) {
+            volume_frame = QString::fromLocal8Bit(argv[++i]).toStdString();
         } else if (arg == QLatin1String("--measure-here") && i + 1 < argc) {
             measure_after_ms =
                 static_cast<int>(QString::fromLocal8Bit(argv[++i]).toDouble() * 1000.0);
@@ -52,7 +58,7 @@ int main(int argc, char* argv[]) {
         qWarning("mapglobe_demo: no place named %s", qPrintable(place));
     }
     if (volume_trial) {
-        window.add_test_volume();
+        window.add_test_volume(volume_frame);
     }
     if (measure_after_ms >= 0) {
         QTimer::singleShot(measure_after_ms, &window,

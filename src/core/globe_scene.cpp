@@ -242,6 +242,11 @@ double GlobeScene::take_z(std::optional<double> old_z) {
 // ----------------------------------------------------------------- objects
 
 void GlobeScene::add_object(const go::Item& item, const std::string& object_id) {
+    // A 3D grid is drawn by the volumes, not by parts (made first: it may be refused)
+    std::optional<globe_grids3d::Volume> volume;
+    if (const auto* grid3d = std::get_if<go::Grid3DItem>(&item)) {
+        volume = go::volume_of(*grid3d, &heights);
+    }
     const auto old = objects.find(object_id);
     SceneObject entry;
     entry.item = item;
@@ -252,6 +257,12 @@ void GlobeScene::add_object(const go::Item& item, const std::string& object_id) 
         entry.visible = old->second.visible;
         entry.highlighted = old->second.highlighted;
         remove_parts(old->second);
+    }
+    if (volume) {
+        grids3d.set(object_id, std::move(*volume)); // the same levels keep their texture
+        grids3d.set_visible(object_id, entry.visible);
+    } else {
+        grids3d.remove(object_id);
     }
     for (go::Part& part : go::build_parts(item, object_id, ground_floor, &heights)) {
         part.set->z = entry.z;
@@ -287,6 +298,7 @@ void GlobeScene::remove_object_id(const std::string& object_id) {
     const auto it = objects.find(object_id);
     if (it != objects.end()) {
         remove_parts(it->second);
+        grids3d.remove(object_id);
         objects.erase(it);
         object_order.erase(std::find(object_order.begin(), object_order.end(), object_id));
         host.request_redraw();
@@ -300,6 +312,7 @@ void GlobeScene::set_object_visible(const std::string& object_id, bool on) {
         for (auto& [kind, part] : it->second.parts) {
             part->visible = on;
         }
+        grids3d.set_visible(object_id, on);
         host.request_redraw();
     }
 }
@@ -1680,8 +1693,8 @@ gd::Frame GlobeScene::render(gd::RenderDevice& device) {
 std::vector<int> GlobeScene::volume_depth_targets(gd::RenderDevice& device, std::size_t slices) {
     const int width = static_cast<int>(std::lround(camera.view_width * camera.pixel_ratio));
     const int height = static_cast<int>(std::lround(camera.view_height * camera.pixel_ratio));
-    const bool wanted =
-        !grids3d.empty() && device.capabilities().depth_targets && width > 0 && height > 0;
+    const bool wanted = !grids3d.empty() && device.capabilities().depth_targets &&
+                        device.capabilities().textures_3d && width > 0 && height > 0;
     if (!wanted || width != volume_depth_width || height != volume_depth_height) {
         for (int handle : volume_depth) {
             device.destroy_texture(handle);
