@@ -1,4 +1,5 @@
 #version 440
+#extension GL_GOOGLE_include_directive : require
 // Pipeline volume, fragment stage: the pixel's ray marched through a 3D grid of values
 // (globe_grids3d), front to back.
 // - The ray: from the eye through the pixel, with t its view depth, as the slices cut it.
@@ -6,7 +7,7 @@
 //   is kept to the slice's cut and stopped where the camera's depth pass drew the ground
 //   or an object (the depth target at 7, read with texelFetch at this pixel).
 // - Its steps: about half a cell along the ray, at most options.y, the first one moved
-//   by a fixed noise against banding.
+//   by a fixed dither against banding (R2: even, at the scale of a pixel).
 // - Its places, exact every SEGMENT steps and linear between (a straight ray's height is
 //   off by L^2 / 8R over L, 0.1 m over 2.4 km): the point's longitude, latitude and height
 //   (Bowring's formula), and from them its place in the frame: a lon/lat frame's column and
@@ -24,8 +25,11 @@
 //   coverage in 16 bits, blue the coverage; globe_grids3d: a frame that closes round has a
 //   cell more at each end of that axis, so the seam filters as any cell), its colour from
 //   the table's row 0, the coverage fading the edges. A colour's opacity a is that of the
-//   opacity distance (cell.w) of it: a step of s metres is 1 - (1 - a)^(s / distance)
-//   opaque.
+//   opacity distance (cell.w) of it: a step of s true metres is 1 - (1 - a)^(s / distance)
+//   opaque (the vertical exaggeration, heights.y, stretches the cloud, not what it holds).
+// - Its colours are its own, unlit; in the lit look, with the air's tables, seen through the
+//   haze (atmosphere.glsl) as other objects are, once, at the depth the ray's opacity
+//   gathered at on average.
 // The colour out is premultiplied; the pipeline blends it over what is there.
 
 layout(location = 0) in vec2 v_clip;
@@ -78,6 +82,18 @@ layout(std140, binding = 1) uniform Draw {
 layout(binding = 2) uniform sampler3D levels;
 layout(binding = 6) uniform sampler2D table;
 layout(binding = 7) uniform sampler2D scene_depth;
+
+#include "atmosphere.glsl"
+
+vec3 to_linear(vec3 c)
+{
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
+vec3 to_srgb(vec3 c)
+{
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
 
 const float A = 6378137.0;
 const float B = 6356752.314245;
@@ -273,8 +289,12 @@ void main()
     float step_m = STEP_CELLS * min(min(per_cell.x, per_cell.y), per_cell.z);
     float steps = clamp(ceil((t_out - t_in) * metres / step_m), 1.0, draw.options.y);
     float dt = (t_out - t_in) / steps;
-    float exponent = dt * metres / draw.cell.w;
-    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    // A step's true metres: the exaggeration stretches the up axis only
+    float true_metres = length(vec3(direction.xy, direction.z / max(draw.heights.y, 1e-6)));
+    float exponent = dt * metres * true_metres / draw.cell.w;
+    // The first step's dither: Roberts' R2 sequence over the pixels, even and without the
+    // waves a gradient noise makes where the steps are long (a software device's 64)
+    float jitter = fract(0.5 + dot(floor(gl_FragCoord.xy), vec2(0.7548776662, 0.5698402910)));
 
     int kind = int(draw.eye.w + 0.5);
     int wrap = int(draw.centre.w + 0.5);
@@ -284,6 +304,7 @@ void main()
     int colours = int(draw.vertical.z);
     bool smooth_levels = draw.size.w > 0.5;
     vec4 sum = vec4(0.0);
+    float t_sum = 0.0;  // the steps' depths, each times the opacity it adds
     int n = int(steps);
     vec3 start = vec3(0.0);  // the segment's places at its ends
     vec3 next = place(o + (t_in + jitter * dt) * ray, kind);
@@ -318,9 +339,16 @@ void main()
         if (a <= 0.0)
             continue;
         float alpha = 1.0 - pow(max(1.0 - a, 1e-6), exponent);
-        sum += (1.0 - sum.a) * vec4(c.rgb * alpha, alpha);
+        float added = (1.0 - sum.a) * alpha;
+        sum += vec4(c.rgb * added, added);
+        t_sum += added * (t_in + (float(k) + jitter) * dt);
         if (sum.a > 0.995)
             break;
+    }
+    if (frame.light.x > 0.5 && frame.light.z > 0.5 && sum.a > 0.0) {
+        // The air in front, at the depth the opacity gathered at on average
+        vec3 seen = haze(t_sum / sum.a * ray, to_linear(sum.rgb / sum.a));
+        sum.rgb = to_srgb(min(seen, vec3(1.0))) * sum.a;
     }
     frag_color = sum;
 }

@@ -328,11 +328,13 @@ struct ModelItem {
 /// metres. Heights count as altitude_mode says: "msl" (also "auto") or "ellipsoid"; sea level is
 /// taken at the grid's middle. A level of 0 to 1 takes colours[floor(level x n)] of the n colours
 /// (1 to globe_grids3d::MAX_COLOURS, each with its opacity), the last above 1; one below 0
-/// below_colour ("" for none). A colour's opacity is that of opacity_distance metres of it. smooth:
-/// the levels blended between the cells' centres (else each cell one colour). At most
-/// globe_grids3d::MAX_CELLS_ALONG cells along an axis and globe_grids3d::MAX_CELLS in all. Unlit;
-/// it casts no shadows. Drawn after everything else, stopped by the ground and the objects in it.
-/// On a 2D map: nothing (map_outline).
+/// below_colour ("" for none). A colour's opacity is that of opacity_distance metres of it, true
+/// metres: the vertical exaggeration draws the cloud taller, not denser. smooth: the levels blended
+/// between the cells' centres (else each cell one colour). At most globe_grids3d::MAX_CELLS_ALONG
+/// cells along an axis and globe_grids3d::MAX_CELLS in all. Unlit, its own colours in both looks;
+/// in the lit look seen through the haze, as other objects are. It casts no shadows. Drawn after
+/// everything else, stopped by the ground and the objects in it. On a 2D map: nothing
+/// (map_outline).
 struct Grid3DItem {
     globe_grids::Frame frame;
     int rows = 0;

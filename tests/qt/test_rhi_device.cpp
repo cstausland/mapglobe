@@ -624,11 +624,12 @@ namespace {
 /// The lit look's ground with the tables as surface.frag makes it, from the core: a colour
 /// (sRGB, 0 to 1) on level ground at an ECEF point, in the sun's light and the sky's
 /// (atmosphere.glsl's ground_light), behind the air between the eye and the point (haze).
-/// With haze off, the colour in its light only.
+/// With haze off, the colour in its light only; with lit off, the colour itself behind the
+/// air (an unlit object's, as volume.frag hazes it).
 std::array<int, 3> hazy_ground(const mapglobe::globe_atmosphere::Tables& tables, mapglobe::Vec3 eye,
                                mapglobe::Vec3 point, mapglobe::Vec3 sun,
-                               const std::array<double, 3>& colour, double night,
-                               bool haze = true) {
+                               const std::array<double, 3>& colour, double night, bool haze = true,
+                               bool lit = true) {
     namespace ga = mapglobe::globe_atmosphere;
     namespace gm = mapglobe::globe_math;
     auto sphere = [](mapglobe::Vec3 v) {
@@ -663,7 +664,7 @@ std::array<int, 3> hazy_ground(const mapglobe::globe_atmosphere::Tables& tables,
     for (std::size_t c = 0; c < 3; ++c) {
         const double day =
             0.7 * facing * sunlight[c] * seen / noon[c] + 0.35 * skylight[c] / sky_noon[c];
-        const double light = night_linear + (1.0 - night_linear) * std::min(day, 1.0);
+        const double light = lit ? night_linear + (1.0 - night_linear) * std::min(day, 1.0) : 1.0;
         double v = linear(colour[c]) * light;
         if (haze) {
             const double tone = 1.0 - std::exp(-12.0 * air.light[c] / noon[c]);
@@ -1178,6 +1179,277 @@ TEST_CASE("GlobeView: a radar's volume blends across the seam between its last r
     is(x, y + 30, 0);      // south
     is(x - 30, y, 0);      // west
     is(x + 21, y - 21, 2); // north-east
+    view.release_resources();
+    view.shutdown();
+    CHECK(rhi->isDeviceLost() == false);
+}
+
+namespace {
+
+/// The view drawn once into the offscreen target and read back, its top row first.
+QImage drawn(QRhi* rhi, GlobeView& view, Offscreen& offscreen) {
+    QRhiCommandBuffer* cb = nullptr;
+    REQUIRE(rhi->beginOffscreenFrame(&cb) == QRhi::FrameOpSuccess);
+    view.render(cb, offscreen.target.get());
+    QRhiReadbackResult result;
+    QRhiResourceUpdateBatch* readback = rhi->nextResourceUpdateBatch();
+    readback->readBackTexture({offscreen.colour.get()}, &result);
+    cb->resourceUpdate(readback);
+    REQUIRE(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess);
+    QImage image =
+        QImage(reinterpret_cast<const uchar*>(result.data.constData()), result.pixelSize.width(),
+               result.pixelSize.height(), QImage::Format_RGBA8888)
+            .copy();
+    return rhi->isYUpInFramebuffer() ? image.flipped(Qt::Vertical) : image;
+}
+
+} // namespace
+
+// A volume's colours seen from straight above: three columns of levels -0.5, 0.1 and 0.9
+// under three opaque colours (red, green, blue) and a white below colour. Each cell takes one
+// colour, or the levels blend (smooth): between the first two columns' centres the blend is
+// still below 0 (white) where the nearest cell is the second (red), and between the last two
+// it passes the green that the nearest cells skip. Without a below colour the first column is
+// not drawn.
+TEST_CASE("GlobeView: a volume's colours, each cell's or blended, and the below colour") {
+    const QSize size(200, 120);
+    Offscreen offscreen(size);
+    QRhi* rhi = offscreen.rhi.get();
+    if (rhi->backend() == QRhi::Null) {
+        return; // no pixels to look at
+    }
+    GlobeView view;
+    view.set_layers({}); // the fill's colour under it
+    mapglobe::globe_scene::ViewState state;
+    state.lon = 10.02;
+    state.lat = 60.0;
+    state.height = 6000.0;
+    state.heading = 0.0;
+    state.tilt = 0.0;
+    view.apply_view_state(state);
+    view.initialize(rhi, offscreen.target.get(), 1, size.width(), size.height());
+    const QImage ground = drawn(rhi, view, offscreen);
+
+    mapglobe::globe_objects::Grid3DItem cloud;
+    cloud.frame = mapglobe::globe_grids::LonLatFrame{10.0, 60.0, 0.02, 0.02};
+    cloud.cols = 3;
+    cloud.rows = 1;
+    cloud.heights = {1000.0, 2000.0};
+    cloud.levels = {-0.5f, 0.1f, 0.9f, -0.5f, 0.1f, 0.9f};
+    cloud.colours = {"#ffff0000", "#ff00ff00", "#ff0000ff"};
+    cloud.below_colour = "#ffffffff";
+    cloud.opacity_distance = 1.0;
+    // The pixel over a column position at the cloud's top (2500 m); the rays lean outwards
+    // by less than a tenth of a column to where they meet the first cells
+    const auto& camera = view.scene().camera;
+    auto pixel_at = [&](double column) {
+        const auto p = camera.project(
+            mapglobe::globe_math::geodetic_to_ecef_scalar(10.0 + 0.02 * column, 60.0, 2500.0));
+        REQUIRE(p.in_front);
+        return QPoint(static_cast<int>(p.x), static_cast<int>(p.y));
+    };
+    auto colour_is = [&](const QImage& image, double column, QRgb want) {
+        const QPoint at = pixel_at(column);
+        const QRgb got = image.pixel(at);
+        CAPTURE(column);
+        CAPTURE(at.x());
+        CAPTURE(qRed(got));
+        CAPTURE(qGreen(got));
+        CAPTURE(qBlue(got));
+        CHECK(std::abs(qRed(got) - qRed(want)) <= 8);
+        CHECK(std::abs(qGreen(got) - qGreen(want)) <= 8);
+        CHECK(std::abs(qBlue(got) - qBlue(want)) <= 8);
+    };
+    const QRgb white = qRgb(255, 255, 255);
+    const QRgb red = qRgb(255, 0, 0);
+    const QRgb green = qRgb(0, 255, 0);
+    const QRgb blue = qRgb(0, 0, 255);
+
+    cloud.smooth = false;
+    view.add_object(cloud, "cloud");
+    const QImage nearest = drawn(rhi, view, offscreen);
+    colour_is(nearest, 0.0, white);
+    colour_is(nearest, 0.75, red);
+    colour_is(nearest, 1.35, red);
+    colour_is(nearest, 2.0, blue);
+
+    cloud.smooth = true;
+    view.add_object(cloud, "cloud");
+    const QImage blended = drawn(rhi, view, offscreen);
+    colour_is(blended, 0.0, white);
+    colour_is(blended, 0.75, white); // -0.05
+    colour_is(blended, 1.35, green); // 0.38
+    colour_is(blended, 2.0, blue);
+
+    cloud.below_colour = "";
+    view.add_object(cloud, "cloud");
+    const QImage without_below = drawn(rhi, view, offscreen);
+    colour_is(without_below, 0.0, ground.pixel(pixel_at(0.0)));
+    colour_is(without_below, 2.0, blue);
+    view.release_resources();
+    view.shutdown();
+    CHECK(rhi->isDeviceLost() == false);
+}
+
+// A colour's opacity is per true metre: seen from straight above, a layer 2 km thick of a red
+// half opaque over 1 km covers 1 - 0.5^2 of the ground, and as much when the vertical
+// exaggeration draws it twice as thick (the mean of 9 x 9 pixels, over the first step's
+// dither).
+TEST_CASE("GlobeView: a volume's opacity per true metre, exaggerated or not") {
+    const QSize size(200, 120);
+    Offscreen offscreen(size);
+    QRhi* rhi = offscreen.rhi.get();
+    if (rhi->backend() == QRhi::Null) {
+        return; // no pixels to look at
+    }
+    GlobeView view;
+    view.set_layers({});
+    mapglobe::globe_scene::ViewState state;
+    state.lon = 10.02;
+    state.lat = 60.02;
+    state.height = 9000.0;
+    state.heading = 0.0;
+    state.tilt = 0.0;
+    view.apply_view_state(state);
+    view.initialize(rhi, offscreen.target.get(), 1, size.width(), size.height());
+    const int x = size.width() / 2;
+    const int y = size.height() / 2;
+    auto mean = [&](const QImage& image) {
+        std::array<double, 3> sum{};
+        for (int j = -4; j <= 4; ++j) {
+            for (int i = -4; i <= 4; ++i) {
+                const QRgb c = image.pixel(x + i, y + j);
+                sum[0] += qRed(c);
+                sum[1] += qGreen(c);
+                sum[2] += qBlue(c);
+            }
+        }
+        for (double& s : sum) {
+            s /= 81.0;
+        }
+        return sum;
+    };
+    const auto ground = mean(drawn(rhi, view, offscreen));
+
+    mapglobe::globe_objects::Grid3DItem cloud;
+    cloud.frame = mapglobe::globe_grids::LonLatFrame{10.0, 60.0, 0.01, 0.01};
+    cloud.cols = 5;
+    cloud.rows = 5;
+    for (int k = 0; k < 20; ++k) {
+        cloud.heights.push_back(550.0 + 100.0 * k); // from 500 m to 2500 m
+    }
+    cloud.levels.assign(20 * 5 * 5, 0.5f);
+    cloud.colours = {"#80ff0000"};
+    cloud.opacity_distance = 1000.0;
+    view.add_object(cloud, "cloud");
+    const double through = std::pow(1.0 - 128.0 / 255.0, 2.0);
+    const std::array<double, 3> want = {255.0 * (1.0 - through) + ground[0] * through,
+                                        ground[1] * through, ground[2] * through};
+    for (const double exaggeration : {1.0, 2.0}) {
+        CAPTURE(exaggeration);
+        view.set_vertical_exaggeration(exaggeration);
+        drawn(rhi, view, offscreen);
+        const auto got = mean(drawn(rhi, view, offscreen));
+        CAPTURE(got[0]);
+        CAPTURE(got[1]);
+        CAPTURE(got[2]);
+        CAPTURE(want[0]);
+        CAPTURE(want[1]);
+        CHECK(std::abs(got[0] - want[0]) < 3.0);
+        CHECK(std::abs(got[1] - want[1]) < 3.0);
+        CHECK(std::abs(got[2] - want[2]) < 3.0);
+    }
+    view.release_resources();
+    view.shutdown();
+    CHECK(rhi->isDeviceLost() == false);
+}
+
+// The lit look: a volume keeps its own colours, unlit, behind the air between it and the eye
+// (atmosphere.glsl's haze, as volume.frag uses it). An opaque green cloud some 55 km north,
+// seen level from 3 km up, is its own green in the flat look, and in the lit look the green
+// that the core's march gives at its near face (the first step in its cells lies up to half a
+// row beyond: a quarter of a row on average).
+TEST_CASE("GlobeView: a volume in the lit look, behind the haze as the core's march makes it") {
+    const QSize size(200, 120);
+    Offscreen offscreen(size);
+    QRhi* rhi = offscreen.rhi.get();
+    if (rhi->backend() == QRhi::Null) {
+        return; // no pixels to look at
+    }
+    GlobeView view;
+    view.set_layers({});
+    view.set_time(1782039600.0); // 2026-06-21 11:00 UTC: the sun high in the south
+    mapglobe::globe_scene::ViewState state;
+    state.lon = 10.0;
+    state.lat = 59.5;
+    state.height = 3000.0;
+    state.heading = 0.0;
+    state.tilt = 90.0;
+    view.apply_view_state(state);
+    mapglobe::globe_objects::Grid3DItem cloud;
+    cloud.frame = mapglobe::globe_grids::LonLatFrame{9.9, 60.0, 0.01, 0.005};
+    cloud.cols = 21;
+    cloud.rows = 10;
+    cloud.heights = {2000.0, 4000.0}; // from 1000 m to 5000 m
+    cloud.levels.assign(2 * 10 * 21, 0.5f);
+    cloud.colours = {"#ff00ff00"};
+    cloud.opacity_distance = 1.0;
+    view.add_object(cloud, "cloud");
+    view.initialize(rhi, offscreen.target.get(), 1, size.width(), size.height());
+    const int x = size.width() / 2;
+    const int y = size.height() / 2;
+    const QRgb flat = drawn(rhi, view, offscreen).pixel(x, y);
+    CAPTURE(qRed(flat));
+    CAPTURE(qGreen(flat));
+    CAPTURE(qBlue(flat));
+    CHECK(qRed(flat) <= 2);
+    CHECK(qGreen(flat) >= 253);
+    CHECK(qBlue(flat) <= 2);
+
+    view.set_lighting(true);
+    QElapsedTimer timer;
+    timer.start();
+    while (view.scene().atmosphere_texture == 0 && timer.elapsed() < 10000) {
+        drawn(rhi, view, offscreen);
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    REQUIRE(view.scene().atmosphere_texture != 0);
+    const QRgb lit = drawn(rhi, view, offscreen).pixel(x, y);
+
+    // The near face: where the pixel's ray reaches the first row's southern edge
+    const auto& camera = view.scene().camera;
+    const auto ray = camera.pixel_ray(x + 0.5, y + 0.5);
+    const double edge = 60.0 - 0.5 * 0.005;
+    double before = 0.0;
+    double beyond = 100000.0;
+    for (int k = 0; k < 60; ++k) {
+        const double middle = 0.5 * (before + beyond);
+        const auto g = mapglobe::globe_math::point_to_geodetic(ray.origin + ray.direction * middle);
+        (g.lat < edge ? before : beyond) = middle;
+    }
+    const mapglobe::Vec3 face = ray.origin + ray.direction * before;
+    const auto at = mapglobe::globe_math::point_to_geodetic(face);
+    CAPTURE(at.lon);
+    CAPTURE(at.height);
+    REQUIRE(at.lon > 9.9);
+    REQUIRE(at.lon < 10.1);
+    REQUIRE(at.height > 1500.0);
+    REQUIRE(at.height < 4500.0);
+    const auto tables = mapglobe::globe_atmosphere::earth_tables();
+    const std::array<int, 3> want =
+        hazy_ground(*tables, camera.eye(), face + ray.direction * (0.25 * 556.0),
+                    view.scene().sun_direction(), {0.0, 1.0, 0.0}, 0.35, true, false);
+    CAPTURE(qRed(lit));
+    CAPTURE(qGreen(lit));
+    CAPTURE(qBlue(lit));
+    CAPTURE(want[0]);
+    CAPTURE(want[1]);
+    CAPTURE(want[2]);
+    CHECK(std::abs(qRed(lit) - want[0]) <= 3);
+    CHECK(std::abs(qGreen(lit) - want[1]) <= 3);
+    CHECK(std::abs(qBlue(lit) - want[2]) <= 3);
+    // The air shows: far from the flat look's green
+    CHECK(std::abs(want[0] - 0) + std::abs(want[1] - 255) + std::abs(want[2] - 0) > 40);
     view.release_resources();
     view.shutdown();
     CHECK(rhi->isDeviceLost() == false);

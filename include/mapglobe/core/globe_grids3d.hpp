@@ -28,6 +28,9 @@
 //   the slice's near cut to its far cut, the ground or an object, whichever comes first:
 //   the camera's depth pass (camera_depth_pass) draws the slice's opaque draws again into a
 //   depth target, which the volume pipeline reads.
+// - Its colours are its own, unlit, in both looks; in the lit look the volume pipeline sees
+//   them through the haze, as the meshes are, at the depth the ray's opacity gathered at on
+//   average.
 
 #pragma once
 
@@ -70,8 +73,9 @@ constexpr int FRAME_POLAR = 2;
 /// least one; no heights), beam_width degrees wide, from the antenna at height `antenna`.
 /// Heights are drawn height_offset + height_scale x them above the ellipsoid. A level of 0
 /// to 1 takes colours[floor(level x n)] of the n colours (the last at 1), below 0 the below
-/// colour, NaN none. A colour's opacity is that of opacity_distance metres of it. smooth:
-/// the levels are blended between the cells' centres (else each cell is one colour).
+/// colour, NaN none. A colour's opacity is that of opacity_distance metres of it, true metres
+/// (height_scale draws the volume taller, not denser). smooth: the levels are blended between
+/// the cells' centres (else each cell is one colour).
 struct Volume {
     globe_grids::Frame frame = globe_grids::LonLatFrame{};
     int cols = 0;

@@ -538,6 +538,10 @@ void DemoWindow::set_terrain(bool on) {
     terrain_action_->setChecked(on); // the action turns it
 }
 
+void DemoWindow::set_lighting(bool on) {
+    lit_action_->setChecked(on); // the action turns it
+}
+
 bool DemoWindow::go_to_place(const QString& name) {
     for (const Place& place : PLACES) {
         if (QString::fromUtf8(place.name) == name) {

@@ -461,7 +461,7 @@ bool RhiRenderDevice::make_volume_pipeline(QRhiRenderPassDescriptor* render_pass
     const std::uint8_t none[4] = {0, 0, 0, 255}; // no value
     batch()->uploadTexture(blank_3d_, QRhiTextureUploadDescription(QRhiTextureUploadEntry(
                                           0, 0, QRhiTextureSubresourceUploadDescription(none, 4))));
-    volume_layout_srb_ = make_volume_srb(blank_3d_, layout_texture_, layout_texture_);
+    volume_layout_srb_ = make_volume_srb(volume_textures({0, 0, 0}));
     // A rectangle from the vertex index; the colour the ray gathered is premultiplied
     volume_pipeline_ = make_pipeline("volume", render_pass, sample_count);
     if (!volume_pipeline_) {
@@ -486,20 +486,40 @@ bool RhiRenderDevice::make_volume_pipeline(QRhiRenderPassDescriptor* render_pass
     return true;
 }
 
+void RhiRenderDevice::set_volume_bindings(QRhiShaderResourceBindings* srb,
+                                          const std::array<QRhiTexture*, 3>& textures) const {
+    const auto [values, table, depth] = textures;
+    srb->setBindings(
+        {QRhiShaderResourceBinding::uniformBuffer(0, both_stages(), frame_buffer_),
+         QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(1, both_stages(), draw_buffer_,
+                                                                   DRAW_BLOCK_BYTES),
+         QRhiShaderResourceBinding::sampledTexture(2, QRhiShaderResourceBinding::FragmentStage,
+                                                   values, volume_sampler_),
+         QRhiShaderResourceBinding::sampledTexture(3, QRhiShaderResourceBinding::FragmentStage,
+                                                   atmosphere_, flat_sampler_),
+         QRhiShaderResourceBinding::sampledTexture(6, QRhiShaderResourceBinding::FragmentStage,
+                                                   table, flat_sampler_),
+         QRhiShaderResourceBinding::sampledTexture(7, QRhiShaderResourceBinding::FragmentStage,
+                                                   depth, depth_sampler_)});
+}
+
 QRhiShaderResourceBindings*
-RhiRenderDevice::make_volume_srb(QRhiTexture* values, QRhiTexture* table, QRhiTexture* depth) {
+RhiRenderDevice::make_volume_srb(const std::array<QRhiTexture*, 3>& textures) {
     QRhiShaderResourceBindings* srb = rhi_->newShaderResourceBindings();
-    srb->setBindings({QRhiShaderResourceBinding::uniformBuffer(0, both_stages(), frame_buffer_),
-                      QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
-                          1, both_stages(), draw_buffer_, DRAW_BLOCK_BYTES),
-                      QRhiShaderResourceBinding::sampledTexture(
-                          2, QRhiShaderResourceBinding::FragmentStage, values, volume_sampler_),
-                      QRhiShaderResourceBinding::sampledTexture(
-                          6, QRhiShaderResourceBinding::FragmentStage, table, flat_sampler_),
-                      QRhiShaderResourceBinding::sampledTexture(
-                          7, QRhiShaderResourceBinding::FragmentStage, depth, depth_sampler_)});
+    set_volume_bindings(srb, textures);
     srb->create();
     return srb;
+}
+
+std::array<QRhiTexture*, 3>
+RhiRenderDevice::volume_textures(const std::tuple<int, int, int>& handles) const {
+    auto texture_or = [&](int handle, QRhiTexture* none) {
+        const auto it = handle != 0 ? textures_.find(handle) : textures_.end();
+        return it != textures_.end() ? it->second : none;
+    };
+    const auto [values, table, depth] = handles;
+    return {texture_or(values, blank_3d_), texture_or(table, layout_texture_),
+            texture_or(depth, layout_texture_)};
 }
 
 QRhiShaderResourceBindings* RhiRenderDevice::volume_srb_for(const gd::DrawCommand& draw) {
@@ -508,13 +528,7 @@ QRhiShaderResourceBindings* RhiRenderDevice::volume_srb_for(const gd::DrawComman
     if (found != volume_srbs_.end()) {
         return found->second;
     }
-    auto texture_or = [&](int handle, QRhiTexture* none) {
-        const auto it = handle != 0 ? textures_.find(handle) : textures_.end();
-        return it != textures_.end() ? it->second : none;
-    };
-    QRhiShaderResourceBindings* srb = make_volume_srb(
-        texture_or(draw.texture, blank_3d_), texture_or(draw.table_texture, layout_texture_),
-        texture_or(draw.depth_texture, layout_texture_));
+    QRhiShaderResourceBindings* srb = make_volume_srb(volume_textures(key));
     volume_srbs_[key] = srb;
     return srb;
 }
@@ -924,6 +938,15 @@ void RhiRenderDevice::bind_textures(QRhiTexture* atmosphere, QRhiTexture* shadow
     for (auto& [handle, srb] : model_srbs_) {
         set_bindings(srb, textures_.at(handle),
                      mipmapped_.contains(handle) ? repeat_sampler_ : flat_sampler_);
+        srb->updateResources();
+    }
+    // The volumes' (the atmosphere only; they sample no shadow map)
+    if (volume_layout_srb_) {
+        set_volume_bindings(volume_layout_srb_, volume_textures({0, 0, 0}));
+        volume_layout_srb_->updateResources();
+    }
+    for (auto& [handles, srb] : volume_srbs_) {
+        set_volume_bindings(srb, volume_textures(handles));
         srb->updateResources();
     }
 }

@@ -1,13 +1,13 @@
-// The MapGlobe demo window: mapglobe_demo [tiles folder] [--terrain] [--place NAME]
+// The MapGlobe demo window: mapglobe_demo [tiles folder] [--terrain] [--lit] [--place NAME]
 // [--volume-trial] [--volume-frame lonlat|local|polar] [--measure-here SECONDS], or
 // mapglobe_demo --check out.png
 //
 // The tiles folder holds a basemaps.json (see tools/make_natural_earth_tiles.py). Without
-// one, the bundled Natural Earth base layer is shown. --terrain starts with terrain on, and
-// --place at a place of the Go to menu, --volume-trial at the made-up 3D grid (in the frame
-// --volume-frame says, lon/lat when left out); --measure-here measures the frame rate where
-// the view is, SECONDS after the start (in the browser, the page passes them as the
-// arguments of qtLoad).
+// one, the bundled Natural Earth base layer is shown. --terrain starts with terrain on, --lit
+// in the lit look, --place at a place of the Go to menu, --volume-trial at the made-up 3D
+// grid (in the frame --volume-frame says, lon/lat when left out); --measure-here measures
+// the frame rate where the view is, SECONDS after the start (in the browser, the page
+// passes them as the arguments of qtLoad).
 
 #include "demo_window.hpp"
 
@@ -27,6 +27,7 @@ int main(int argc, char* argv[]) {
     }
     QString tiles_dir;
     bool terrain = false;
+    bool lit = false;
     QString place;
     bool volume_trial = false;
     std::string volume_frame = "lonlat";
@@ -35,6 +36,8 @@ int main(int argc, char* argv[]) {
         const QString arg = QString::fromLocal8Bit(argv[i]);
         if (arg == QLatin1String("--terrain")) {
             terrain = true;
+        } else if (arg == QLatin1String("--lit")) {
+            lit = true;
         } else if (arg == QLatin1String("--volume-trial")) {
             volume_trial = true;
         } else if (arg == QLatin1String("--volume-frame") && i + 1 < argc) {
@@ -53,6 +56,9 @@ int main(int argc, char* argv[]) {
     window.show();
     if (terrain) {
         window.set_terrain(true);
+    }
+    if (lit) {
+        window.set_lighting(true);
     }
     if (!place.isEmpty() && !window.go_to_place(place)) {
         qWarning("mapglobe_demo: no place named %s", qPrintable(place));

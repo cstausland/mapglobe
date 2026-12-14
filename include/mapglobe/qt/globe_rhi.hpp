@@ -204,8 +204,13 @@ private:
     QRhiShaderResourceBindings* model_srb_for(int texture_handle);
     /// A volume draw's srb, made the first time.
     QRhiShaderResourceBindings* volume_srb_for(const globe_device::DrawCommand& draw);
-    QRhiShaderResourceBindings* make_volume_srb(QRhiTexture* values, QRhiTexture* table,
-                                                QRhiTexture* depth);
+    /// The textures of a volume srb's handles (values, table, depth), or the blank ones.
+    std::array<QRhiTexture*, 3> volume_textures(const std::tuple<int, int, int>& handles) const;
+    QRhiShaderResourceBindings* make_volume_srb(const std::array<QRhiTexture*, 3>& textures);
+    /// A volume srb's bindings: the frame and draw blocks, the values at 2, the atmosphere
+    /// at 3, the table at 6 and the depth at 7.
+    void set_volume_bindings(QRhiShaderResourceBindings* srb,
+                             const std::array<QRhiTexture*, 3>& textures) const;
     /// The volume pipeline, where the device has 3D textures.
     bool make_volume_pipeline(QRhiRenderPassDescriptor* render_pass, int sample_count);
     /// Slots in the draw buffer for this many draws. False if it could not grow: it keeps

@@ -27,6 +27,8 @@ public:
     bool check(const QString& path);
     /// Terrain on or off, as the View menu turns it.
     void set_terrain(bool on);
+    /// The lit look on or off, as the View menu turns it.
+    void set_lighting(bool on);
     /// The volume trial's made-up 3D grid in a frame (lonlat, local or polar), and the view
     /// of it.
     void add_test_volume(const std::string& frame = "lonlat");
