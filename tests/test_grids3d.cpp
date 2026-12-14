@@ -859,6 +859,56 @@ TEST_CASE("grids3d: the scene draws a 3D grid in view, after a depth pass") {
     }
 }
 
+TEST_CASE("grids3d: volumes are drawn far to near, whatever their ids") {
+    gd::Host host;
+    gs::GlobeScene scene(host);
+    scene.resize(800, 600, 1.0);
+    gd::RecordingDevice device;
+    go::Grid3DItem north = small_item();
+    north.frame = gg::LonLatFrame{10.0, 60.3, 0.1, 0.05};
+    scene.add_object(north, "a north");
+    scene.add_object(small_item(), "b south");
+    // The order of the volumes' draws in each slice that has both
+    const auto order = [&](double lat, double heading) {
+        gs::ViewState view;
+        view.lon = 10.15;
+        view.lat = lat;
+        view.height = 3000.0;
+        view.heading = heading;
+        view.tilt = 80.0;
+        scene.apply_view_state(view);
+        const gd::Frame frame = scene.render(device);
+        std::vector<std::vector<std::string>> out;
+        for (const gd::DepthSlice& slice : frame.passes.back().slices) {
+            std::vector<std::string> ids;
+            for (const gd::DrawCommand& draw : slice.draws) {
+                for (const auto& [id, entry] : scene.grids3d.entries) {
+                    if (draw.pipeline == gd::PIPELINE_VOLUME && draw.texture == entry.texture) {
+                        ids.push_back(id);
+                    }
+                }
+            }
+            if (ids.size() == 2) {
+                out.push_back(ids);
+            }
+        }
+        return out;
+    };
+    // From the south the north one is behind, from the north in front
+    const std::vector<std::string> north_first = {"a north", "b south"};
+    const std::vector<std::string> south_first = {"b south", "a north"};
+    auto slices = order(59.7, 0.0);
+    REQUIRE_FALSE(slices.empty());
+    for (const auto& ids : slices) {
+        CHECK(ids == north_first);
+    }
+    slices = order(60.6, 180.0);
+    REQUIRE_FALSE(slices.empty());
+    for (const auto& ids : slices) {
+        CHECK(ids == south_first);
+    }
+}
+
 namespace {
 
 /// A ray straight down onto an ECEF point, from `above` metres over it: origin and direction.

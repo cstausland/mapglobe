@@ -413,6 +413,73 @@ class CppWidgetTest(WidgetChecks, unittest.TestCase):
         with self.assertRaises(ValueError):
             impl.GridItem(impl.LonLatFrame(0.0, 0.0, 0.0, 1.0), [[0.5]], ["#0000ff"])
 
+    def test_3d_grids(self):
+        impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
+        # 2 layers of 3 x 3 cells round the view's centre, from 1 to 20 km high, seen from
+        # above: the top layer's middle cell (13) in front of the bottom layer's (4)
+        frame = impl.LonLatFrame(lon - 0.5, lat + 0.1, 0.5, -0.1)
+        blue = [[0.1] * 3] * 3
+        top = [[None] * 3, [None, 0.9, None], [None] * 3]
+        cloud = impl.Grid3DItem(frame, [blue, top], ["#0000ff", "#ffff00"],
+                                heights=[1000.0, 20000.0], smooth=False,
+                                opacity_distance=100.0)
+        self.assertEqual((cloud.layers, cloud.rows, cloud.cols), (2, 3, 3))
+        self.assertEqual(cloud.levels.shape, (2, 3, 3))
+        self.assertTrue(math.isnan(cloud.levels[1][0][0]))
+        outline = impl.map_outline(cloud)
+        self.assertEqual(len(outline), 1)
+        self.assertEqual(outline[0][0], outline[0][-1])               # closed, on the ground
+        self.assertAlmostEqual(min(p[0] for p in outline[0]), lon - 0.75)
+        self.assertAlmostEqual(max(p[1] for p in outline[0]), lat + 0.15)
+        self.globe.add_object(cloud, "cloud")
+        image = self.settle()
+        centre = image.pixelColor(image.width() // 2, image.height() // 2)
+        self.assertGreater(centre.red(), 240)
+        self.assertGreater(centre.green(), 240)
+        self.assertLess(centre.blue(), 20)
+        self.assertEqual(self.globe.object_at(*CENTRE), ("cloud", 13))
+        # Without the top cell, the bottom one; hidden, none
+        cloud.levels = [blue, [[None] * 3] * 3]
+        self.globe.add_object(cloud, "cloud")
+        image = self.settle()
+        centre = image.pixelColor(image.width() // 2, image.height() // 2)
+        self.assertLess(centre.red(), 20)
+        self.assertGreater(centre.blue(), 240)
+        self.assertEqual(self.globe.object_at(*CENTRE), ("cloud", 4))
+        self.globe.set_object_visible("cloud", False)
+        self.assertEqual(self.globe.object_at(*CENTRE)[0], "")
+
+        # A radar volume: sweeps by elevation, rays by azimuth, gates by range; on a 2D
+        # map the ground under its beams, a circle out to where the lowest reaches
+        radar = impl.Grid3DItem(impl.PolarFrame(lon, lat, 500.0, 1000.0, 0.5, 1.0),
+                                [[[0.5] * 50] * 360] * 2, ["#8000ff00"],
+                                elevations=[0.5, 1.5], beam_width=1.0, alt=100.0)
+        self.assertEqual((radar.layers, radar.rows, radar.cols), (2, 360, 50))
+        self.assertEqual(radar.elevations, [0.5, 1.5])
+        self.assertEqual(len(impl.map_outline(radar)), 1)
+        self.globe.add_object(radar, "radar")
+        self.settle()
+        self.assertIn("radar", self.globe.object_ids())
+
+        # Refused: levels not layers x rows x cols, a layer too many or too few, a corner
+        # frame, heights for a radar, an altitude mode other than msl or ellipsoid
+        with self.assertRaises(ValueError):
+            impl.Grid3DItem(frame, blue, ["#0000ff"], heights=[0.0, 1.0])
+        with self.assertRaises(ValueError):
+            impl.Grid3DItem(frame, [blue, blue, blue], ["#0000ff"], heights=[0.0, 1.0])
+        with self.assertRaises(ValueError):
+            impl.Grid3DItem(impl.CornerFrame([[0.0, 1.0], [0.0, 1.0]], [[1.0, 1.0], [0.0, 0.0]]),
+                            [[[0.5]], [[0.5]]], ["#0000ff"], heights=[0.0, 1.0])
+        with self.assertRaises(ValueError):
+            impl.Grid3DItem(impl.PolarFrame(lon, lat), [[[0.5]]], ["#0000ff"], heights=[0.0])
+        with self.assertRaises(ValueError):
+            impl.Grid3DItem(frame, [blue, blue], ["#0000ff"], heights=[0.0, 1.0],
+                            altitude_mode="ground")
+        # Changed after it was made, it is checked again when it is added
+        cloud.heights = [1000.0]
+        with self.assertRaises(ValueError):
+            self.globe.add_object(cloud, "cloud")
+
     def test_models(self):
         impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
         with tempfile.TemporaryDirectory() as folder:

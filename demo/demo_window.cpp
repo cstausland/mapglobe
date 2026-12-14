@@ -110,6 +110,13 @@ DemoWindow::DemoWindow(const QString& tiles_dir) {
     statusBar()->addPermanentWidget(attribution_label_);
     connect(globe_, &qt::GlobeWidget::statusChanged, status_label_, &QLabel::setText);
     connect(globe_, &qt::GlobeWidget::objectHovered, object_label_, &QLabel::setText);
+    // A point's, a grid's cell's or a model's node's index after the object's name
+    connect(globe_, &qt::GlobeWidget::pointHovered, this,
+            [this](const QString& object_id, int index) {
+                if (!object_id.isEmpty()) {
+                    object_label_->setText(QStringLiteral("%1 [%2]").arg(object_id).arg(index));
+                }
+            });
     connect(globe_, &qt::GlobeWidget::objectClicked, this,
             [this](const QString& object_id) { object_clicked(object_id); });
     connect(globe_, &qt::GlobeWidget::contextMenuRequested, this,
@@ -242,6 +249,9 @@ void DemoWindow::build_menus() {
     QAction* models = tests_menu->addAction(QStringLiteral(
         "Models: glTF copies with moving parts, a minimum size, seen through, in the air"));
     connect(models, &QAction::triggered, this, [this]() { add_test_models(); });
+    QAction* grids3d = tests_menu->addAction(QStringLiteral(
+        "3D grids: a radar's volume scan and an ash cloud (hover: the cell's index)"));
+    connect(grids3d, &QAction::triggered, this, [this]() { add_test_volumes(); });
     QMenu* volumes = tests_menu->addMenu(QStringLiteral("Volume trial: a made-up storm over "
                                                         "Lofoten (a 3D grid)"));
     const std::pair<const char*, const char*> frames[] = {
@@ -332,6 +342,13 @@ void DemoWindow::add_test_models() {
     add_tests(model_objects(demo_model_file()));
     view().apply_view_state(
         view_of(MODELS_VIEW[0], MODELS_VIEW[1], MODELS_VIEW[2], MODELS_VIEW[3], MODELS_VIEW[4]));
+}
+
+void DemoWindow::add_test_volumes() {
+    add_tests(volume_objects());
+    coastlines_action_->setChecked(true);
+    view().apply_view_state(view_of(VOLUMES_VIEW[0], VOLUMES_VIEW[1], VOLUMES_VIEW[2],
+                                    VOLUMES_VIEW[3], VOLUMES_VIEW[4]));
 }
 
 void DemoWindow::add_test_volume(const std::string& frame) {

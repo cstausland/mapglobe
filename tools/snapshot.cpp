@@ -10,7 +10,7 @@
 //       [--points 100000 --points-height 0] [--objects] [--shapes]
 //       [--stars] [--star-brightness 1] [--time 2026-12-09T23:36:00Z|unix seconds] [--no-sky]
 //       [--terrain] [--heights folder] [--sun-follows-camera] [--night 0.35] [--shading 1]
-//       [--no-shadows] [--shadow-distance 0] [--exaggeration 1] [--volume-trial]
+//       [--no-shadows] [--shadow-distance 0] [--exaggeration 1] [--volumes] [--volume-trial]
 //       [--volume-frame lonlat|local|polar] [--time-frames 0]
 //
 // Waits until every tile the view asks for is loaded, then saves the frame. With
@@ -23,6 +23,7 @@
 // into the temporary folder). --night and
 // --shading are the lit look's night brightness and every shown layer's shading (0 to 1);
 // --exaggeration the vertical exaggeration (1: natural heights).
+// --volumes adds the radar volume and the ash cloud (demo_volume.hpp, VOLUMES_VIEW).
 // --volume-trial adds the made-up 3D grid (demo_volume.hpp) in the frame --volume-frame
 // says (lonlat, local, or polar: as a radar sees it). --time-frames N draws N more
 // frames once everything is loaded and prints the mean time of one, read back (so the GPU's
@@ -138,6 +139,7 @@ int main(int argc, char* argv[]) {
     const auto exaggeration = value("exaggeration", "1");
     const auto night = value("night", "");
     const auto shading = value("shading", "");
+    const auto volumes = flag("volumes");
     const auto volume_trial = flag("volume-trial");
     const auto volume_frame = value("volume-frame", "lonlat");
     const auto time_frames = value("time-frames", "0");
@@ -246,6 +248,11 @@ int main(int argc, char* argv[]) {
         }
         const std::string model = mapglobe::demo::demo_model_file();
         for (const auto& [object_id, item] : mapglobe::demo::model_objects(model)) {
+            view.add_object(item, object_id);
+        }
+    }
+    if (parser.isSet(volumes)) {
+        for (const auto& [object_id, item] : mapglobe::demo::volume_objects()) {
             view.add_object(item, object_id);
         }
     }

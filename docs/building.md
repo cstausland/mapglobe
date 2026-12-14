@@ -9,7 +9,7 @@
 | `shaders`, `data` | the shaders' GLSL, and the bundled data: the basemaps' list, Natural Earth's tiles and coastlines, the geoid's grid, the stars, the height sources |
 | `bindings/python` | the Python package: `mapglobe._core` (the objects and the height layer) and `mapglobe.qt._qt` (`GlobeView`), pybind11 modules, with the Python files over them |
 | `demo` | `mapglobe_demo`: the demo window |
-| `tools` | `mapglobe_snapshot`: the globe offscreen to a PNG; `mapglobe_tiles`: the tile store's tools ([tile-store.md](tile-store.md), section 6); `demo_objects.hpp`, the demo's test objects; `check_flat_look.py`; the scripts that made the bundled data; `ci`, for the wheels |
+| `tools` | `mapglobe_snapshot`: the globe offscreen to a PNG; `mapglobe_tiles`: the tile store's tools ([tile-store.md](tile-store.md), section 6); `demo_objects.hpp` and `demo_volume.hpp`, the demo's test objects; `check_flat_look.py`; the scripts that made the bundled data; `ci`, for the wheels |
 | `tests` | doctest tests (`mapglobe_tests`). `case_runner.*` runs the shared cases in `tests/cases`; `calls_*.cpp` list each module's functions. `tests/qt`: `mapglobe_qt_tests`, the Qt layer's tests. `tests/python`: the Python package's tests. `tests/reference`: reference images |
 | `third_party` | nlohmann/json, doctest, earcut.hpp, Clipper2, GeographicLib's geodesic routines, LodePNG, cgltf and SQLite (`third_party/README.md`) |
 
@@ -41,7 +41,7 @@ place of its *Go to* menu), `--volume-trial` (a made-up 3D grid of a storm, draw
 see-through), `--volume-frame lonlat|local|polar` (its frame: a lon/lat grid, a local one,
 or as a radar sees it) and `--measure-here SECONDS` (the frame rate where the view is,
 measured that long after the start and written to the log as well). `mapglobe_snapshot`
-takes the two volume options too.
+takes the two volume options too, and `--volumes` (the demo's radar volume and ash cloud).
 
 Options:
 

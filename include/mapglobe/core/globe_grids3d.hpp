@@ -238,7 +238,8 @@ public:
     /// (ray_hit): its id and where.
     std::optional<std::pair<std::string, RayHit>> hit(Vec3 origin, Vec3 direction,
                                                       double max_distance) const;
-    /// The volumes in view into the slices they reach, after what is there (drawn last).
+    /// The volumes in view into the slices they reach, after what is there (drawn last), far
+    /// to near by their boxes' middles.
     /// depth_targets: the camera's depth target of each slice (empty: none). Returns
     /// whether any was added.
     bool build_draws(const globe_camera::GlobeCamera& camera, Vec3 eye,

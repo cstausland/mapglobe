@@ -63,6 +63,7 @@ private:
     void add_test_objects();
     void add_test_shapes();
     void add_test_models();
+    void add_test_volumes();
     /// Adds or replaces objects, keeping their ids for "Remove the test ...".
     void add_tests(const std::vector<std::pair<std::string, globe_objects::Item>>& objects);
     void add_test_points();

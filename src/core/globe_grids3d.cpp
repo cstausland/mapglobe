@@ -799,10 +799,18 @@ bool VolumeSet::build_draws(const globe_camera::GlobeCamera& camera, Vec3 eye,
     const Mat3 rotation = camera.view_rotation();
     const double width = std::max(camera.view_width * camera.pixel_ratio, 1.0);
     const double height = std::max(camera.view_height * camera.pixel_ratio, 1.0);
-    for (auto& [id, entry] : entries) {
-        if (!entry.visible || !entry.box || entry.texture == 0 || entry.table == 0) {
-            continue;
+    // Far to near by their boxes' middles, so that a volume in front of another is drawn
+    // over it (where boxes overlap, the nearer middle's is drawn last)
+    std::vector<std::pair<double, const Entry*>> order;
+    for (const auto& [id, entry] : entries) {
+        if (entry.visible && entry.box && entry.texture != 0 && entry.table != 0) {
+            order.emplace_back(norm(entry.box->centre - eye), &entry);
         }
+    }
+    std::stable_sort(order.begin(), order.end(),
+                     [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (const auto& [distance, entry_of] : order) {
+        const Entry& entry = *entry_of;
         std::vector<Vec3> in_view;
         double nearest = INF;
         double farthest = -INF;

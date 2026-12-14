@@ -3,7 +3,8 @@
 One package, `mapglobe`, in three parts:
 
 - **`mapglobe`**: the objects (`ShapeItem`, `SphereItem`, `ConeItem`, `ImageItem`,
-  `GridItem`, `ModelItem`, …), the ready-made outlines and the star catalogue. No Qt.
+  `GridItem`, `ModelItem`, `Grid3DItem`, …), the ready-made outlines and the star
+  catalogue. No Qt.
 - **`mapglobe.qt`**: `GlobeWidget`, a PySide6 `QWidget` with the globe in it, and the
   objects again, so that one import is enough.
 - **`mapglobe.heights`**: the height layer: heights of an area or of points, with NumPy
@@ -47,6 +48,22 @@ app.exec()
 The items take their fields as keywords; `help(mg.ShapeItem)` lists them. `map_outline(item)`
 gives what a 2D map draws for an item, and `circle`, `ellipse`, `sector`, `annulus` and
 `corridor` the ready-made outlines.
+
+A `Grid3DItem` ([the guide](guide.md#3d-grids)) takes its levels as a 3D array, layers ×
+rows × cols; for a radar that is sweeps × rays × gates:
+
+```python
+import numpy as np
+
+levels = np.full((3, 360, 100), np.nan, dtype=np.float32)   # NaN: no echo
+levels[:, 40:80, 20:50] = 0.6
+globe.add_object(mg.Grid3DItem(mg.PolarFrame(15.0, 68.0, range0=125.0, drange=250.0),
+                               levels, ["#3020a0ff", "#6020ff40", "#a0ffff00", "#d0ff2000"],
+                               elevations=[0.5, 1.5, 3.0], alt=100.0), "radar volume")
+```
+
+Its `levels` property gives them back as an array. A pick reports the cell's index,
+`(layer × rows + row) × cols + col`.
 
 `GlobeWidget`'s signals are named as a 2D map widget's often are: `statusChanged`,
 `viewChanged`, `objectClicked`, `objectHovered`, `emptyClicked`, `doubleClicked`,

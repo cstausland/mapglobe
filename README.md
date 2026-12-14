@@ -10,7 +10,8 @@ widget.
   with GDAL) over the EGM2008 geoid, with vertical exaggeration.
 - **Objects**: lines, walls, fills with holes, prisms, symbols, labels, icons, point sets
   of millions, meshes, spheres and ellipsoids, cones, images, grids of coloured cells,
-  glTF models, corridors, and ready-made outlines (circle, ellipse, sector, annulus).
+  3D grids seen through as clouds (a radar's volume scan, weather, ash), glTF models,
+  corridors, and ready-made outlines (circle, ellipse, sector, annulus).
   They can be picked, dragged by handles and measured with a ruler.
 - **Two looks**: a flat one, with a map's exact colours, and a lit one, with the sun,
   the atmosphere, shadows, night and the stars of the Yale Bright Star Catalogue.

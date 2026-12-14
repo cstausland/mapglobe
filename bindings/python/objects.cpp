@@ -39,6 +39,23 @@ void set_levels(go::GridItem& item, const Floats& levels) {
     item.levels.assign(levels.data(), levels.data() + levels.size());
 }
 
+/// A 3D grid's levels, layers x rows x cols: a 3D array or nested lists (NaN: no level).
+void set_levels(go::Grid3DItem& item, const Floats& levels) {
+    if (levels.ndim() != 3) {
+        throw py::value_error("a 3D grid's levels are layers x rows x cols: a 3D array or "
+                              "nested lists");
+    }
+    item.rows = static_cast<int>(levels.shape(1));
+    item.cols = static_cast<int>(levels.shape(2));
+    item.levels.assign(levels.data(), levels.data() + levels.size());
+}
+
+/// A 3D grid's layers as its levels hold them.
+py::ssize_t layers_of(const go::Grid3DItem& item) {
+    const std::size_t cells = static_cast<std::size_t>(item.rows) * item.cols;
+    return cells > 0 ? static_cast<py::ssize_t>(item.levels.size() / cells) : 0;
+}
+
 /// A node's move: a NodeMove, or a dict of some of heading, pitch, roll and offset.
 gm::NodeMove node_move_of(const py::handle& move) {
     if (py::isinstance<gm::NodeMove>(move)) {
@@ -551,6 +568,69 @@ void bind_objects(py::module_& m) {
         .def_readwrite("opacity", &go::GridItem::opacity)
         .def_readwrite("altitude_mode", &go::GridItem::altitude_mode);
 
+    py::class_<go::Grid3DItem>(
+        m, "Grid3DItem",
+        "A 3D grid of values seen through as a cloud: a LonLatFrame, LocalFrame or PolarFrame "
+        "with a vertical axis, its levels layers x rows x cols (a 3D array; NaN or None: no "
+        "level). Lon/lat and local frames: layer k at heights[k] metres (increasing, at least "
+        "two). A PolarFrame (a radar volume, levels[sweep][ray][gate]): sweep k at "
+        "elevations[k] degrees above the horizon (increasing, at least one), beam_width degrees "
+        "wide, from the antenna at alt metres; the beams bend with the 4/3 Earth. Heights count "
+        "from sea level (altitude_mode \"auto\" or \"msl\") or the ellipsoid (\"ellipsoid\"). "
+        "A level of 0 to 1 takes colours[floor(level * n)] of the n colours, the last above 1; "
+        "one below 0 below_colour (\"\" for none). A colour's opacity is that of "
+        "opacity_distance metres of it. smooth: the levels blended between the cells' centres. "
+        "Picked where a ray gathers half its opacity; its index is that cell's, (layer * rows "
+        "+ row) * cols + col. On a 2D map: its footprint (map_outline).")
+        .def(py::init([](const gg::Frame& frame, const Floats& levels, const py::object& colours,
+                         const std::vector<double>& heights, const std::vector<double>& elevations,
+                         double beam_width, double alt, const std::string& below_colour,
+                         bool smooth, double opacity_distance, const std::string& altitude_mode) {
+                 go::Grid3DItem item;
+                 item.frame = frame;
+                 set_levels(item, levels);
+                 item.colours = strings_of(colours);
+                 item.heights = heights;
+                 item.elevations = elevations;
+                 item.beam_width = beam_width;
+                 item.alt = alt;
+                 item.below_colour = below_colour;
+                 item.smooth = smooth;
+                 item.opacity_distance = opacity_distance;
+                 item.altitude_mode = altitude_mode;
+                 go::validate(item);
+                 return item;
+             }),
+             py::arg("frame"), py::arg("levels"), py::arg("colours"),
+             py::arg("heights") = std::vector<double>{},
+             py::arg("elevations") = std::vector<double>{}, py::arg("beam_width") = 1.0,
+             py::arg("alt") = 0.0, py::arg("below_colour") = "", py::arg("smooth") = true,
+             py::arg("opacity_distance") = 1000.0, py::arg("altitude_mode") = "auto")
+        .def_readwrite("frame", &go::Grid3DItem::frame)
+        .def_property_readonly("layers", &layers_of)
+        .def_readonly("rows", &go::Grid3DItem::rows)
+        .def_readonly("cols", &go::Grid3DItem::cols)
+        .def_property(
+            "levels",
+            [](const go::Grid3DItem& i) {
+                Floats out({layers_of(i), static_cast<py::ssize_t>(i.rows),
+                            static_cast<py::ssize_t>(i.cols)});
+                std::copy_n(i.levels.data(), static_cast<std::size_t>(out.size()),
+                            out.mutable_data());
+                return out;
+            },
+            [](go::Grid3DItem& i, const Floats& levels) { set_levels(i, levels); },
+            "The levels, layers x rows x cols (a copy; setting them sets rows and cols too).")
+        .def_readwrite("heights", &go::Grid3DItem::heights)
+        .def_readwrite("elevations", &go::Grid3DItem::elevations)
+        .def_readwrite("beam_width", &go::Grid3DItem::beam_width)
+        .def_readwrite("alt", &go::Grid3DItem::alt)
+        .def_readwrite("colours", &go::Grid3DItem::colours)
+        .def_readwrite("below_colour", &go::Grid3DItem::below_colour)
+        .def_readwrite("smooth", &go::Grid3DItem::smooth)
+        .def_readwrite("opacity_distance", &go::Grid3DItem::opacity_distance)
+        .def_readwrite("altitude_mode", &go::Grid3DItem::altitude_mode);
+
     py::class_<gm::NodeMove>(
         m, "NodeMove",
         "A model's named node turned and moved (an articulation): heading, pitch and roll in "
@@ -633,7 +713,8 @@ void bind_objects(py::module_& m) {
         "What a 2D map draws for an object, as rings of [lon, lat, alt]: a shape's own (a "
         "corridor's bands), a sphere's outline seen from above, a cone's footprint (if it has "
         "one and it reaches the Earth) or else its outline seen from above, an image's "
-        "outline. Points, labels, meshes, grids and models: none. Heights on the ground count "
+        "outline, a 3D grid's footprint (its frame's outer edge; a radar's ground under its "
+        "beams). Points, labels, meshes, grids and models: none. Heights on the ground count "
         "from 0 (the ground's heights are not read).");
     m.def("circle", &gol::circle, py::arg("lon"), py::arg("lat"), py::arg("radius"),
           py::arg("alt") = 0.0, py::arg("step") = gol::ARC_STEP,

@@ -53,7 +53,8 @@ take it. The items (`globe_objects.hpp`; in Python, `mapglobe`):
   `ConeItem` (beams, with their footprint on the ground), `ImageItem` (a picture on the
   ground, on four corners or on a box), `GridItem` (coloured cells in a `LonLatFrame`,
   `LocalFrame`, `PolarFrame` or `CornerFrame`) and `ModelItem` (glTF 2.0, with moving
-  parts and a minimum size in pixels).
+  parts and a minimum size in pixels);
+- `Grid3DItem`: a 3D grid of values seen through as a cloud ([below](#3d-grids)).
 
 `circle`, `ellipse`, `sector`, `annulus` and `corridor` give ready-made outlines, and
 `map_outline(item)` what a 2D map draws for an item. An item's `altitude_mode` says what
@@ -63,6 +64,44 @@ its heights count from: `auto` (on the ground when all are 0, else above sea lev
 For editing, `set_handles` puts drag handles on the ground (the application decides
 where a dragged handle goes: `handleDragged`, `move_handle`), `set_handle_guides` draws
 lines between them, and `set_ruler_enabled` turns on the ruler.
+
+## 3D grids
+
+A `Grid3DItem` (`globe_grids3d.hpp`) draws a 3D grid of values as a cloud seen through: a
+radar's volume scan, a weather model's field, an ash or smoke forecast. A grid's frame
+places its cells, with a vertical axis:
+
+- in a `LonLatFrame` or a `LocalFrame`, layer k is centred at `heights[k]` metres
+  (increasing, at least two);
+- in a `PolarFrame`, a radar's volume scan, the columns are gates by slant range along the
+  beam, which bends with the 4/3 Earth, the rows are rays, and layer k is the sweep at
+  `elevations[k]` degrees above the horizon (increasing, at least one), `beam_width`
+  degrees wide, from the antenna at `alt` metres.
+
+The `levels` are layers × rows × cols, layer by layer and row by row (in Python a 3D
+array); NaN is no value. Heights count from sea level (`altitude_mode` `auto` or `msl`) or
+from the ellipsoid (`ellipsoid`). A level of 0 to 1 takes `colours[floor(level × n)]` of
+the n colours, the last above 1; one below 0 takes `below_colour` ("" for none). A
+colour's alpha is the opacity of `opacity_distance` metres of it: a thin layer is faint
+and a deep one dense. The vertical exaggeration draws a cloud taller, not denser. `smooth`
+(the default) blends the levels between the cells' centres; without it each cell has one
+colour.
+
+Each pixel's ray is marched through the grid's box in steps of about half a cell (at most
+512, or 64 on a device that draws on the CPU), and stops at the ground and the objects in
+it. 3D grids are drawn after everything else, far to near. Their colours are their own in
+both looks; in the lit look they are seen through the haze. They cast no shadows. A grid
+has at most 2048 cells along an axis and 2^25 in all.
+
+A pick hits a 3D grid where the ray has gathered half its opacity. The index
+(`object_at`, `pointHovered`, `pointClicked`) is that cell's in the levels,
+`(layer × rows + row) × cols + col`. On a 2D map (`map_outline`) a 3D grid is its
+footprint: its frame's outer edge, or for a radar the ground under its beams (a circle, a
+ring or a sector).
+
+The demo's *Tests* menu shows a radar's volume scan and an ash cloud
+(`tools/demo_volume.hpp`; the snapshot tool takes `--volumes`), and a larger made-up storm
+in each frame (`--volume-trial`, `--volume-frame lonlat|local|polar`).
 
 ## The stars
 
@@ -79,11 +118,12 @@ The flat look, exact colours as on a 2D map, is the default. Lit (`set_lighting(
 the demo's *View, Lighting*), the ground and lit meshes take the sun's light and the
 sky's, in linear colour: day, a soft twilight and a dimmed night (`set_night_brightness`,
 0.35 by default), the hills shaded by the terrain's normals as strongly as each layer's
-`set_layer_shading` says (0 for maps with relief painted in). Walls and volumes are lit on
-the side in view, and ground fills as the ground. At night the sky dims and the stars
-come out. Lines, points and labels keep their colours. `set_sun_follows_camera(true)` puts
-the sun behind the viewer, so the side in view is lit whatever the time. The snapshot tool
-takes `--lit`, `--sun-follows-camera`, `--night 0.35` and `--shading 1`.
+`set_layer_shading` says (0 for maps with relief painted in). Walls, spheres and cones are
+lit on the side in view, and ground fills as the ground. At night the sky dims and the
+stars come out. Lines, points and labels keep their colours.
+`set_sun_follows_camera(true)` puts the sun behind the viewer, so the side in view is lit
+whatever the time. The snapshot tool takes `--lit`, `--sun-follows-camera`, `--night 0.35`
+and `--shading 1`.
 
 The atmosphere comes from tables of the air (`globe_atmosphere`, Hillaire's method): what
 is left of light that crosses it, the light it scatters more than once, and the sky's

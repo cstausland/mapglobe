@@ -31,8 +31,8 @@ else:
     import sqlite3  # noqa: F401
 
 from mapglobe import _core  # noqa: E402
-from mapglobe._core import (ConeItem, CornerFrame, GridItem, ImageItem,  # noqa: F401,E402
-                            LabelItem, LocalFrame, LonLatFrame, MeshItem, ModelItem,
+from mapglobe._core import (ConeItem, CornerFrame, Grid3DItem, GridItem,  # noqa: F401,E402
+                            ImageItem, LabelItem, LocalFrame, LonLatFrame, MeshItem, ModelItem,
                             NodeMove, PointSetItem, PolarFrame, ShapeItem, SphereItem, Star,
                             StarCatalogue, annulus, circle, corridor, ellipse, map_outline,
                             read_star_catalogue, sector)
@@ -44,10 +44,10 @@ if sys.platform != "win32":
 __version__ = _core.__version__
 
 __all__ = [
-    "ConeItem", "CornerFrame", "GridItem", "ImageItem", "LabelItem", "LocalFrame",
-    "LonLatFrame", "MeshItem", "ModelItem", "NodeMove", "PointSetItem", "PolarFrame",
-    "ShapeItem", "SphereItem", "Star", "StarCatalogue", "annulus", "circle", "corridor",
-    "ellipse", "map_outline", "read_star_catalogue", "sector", "star_catalogue",
+    "ConeItem", "CornerFrame", "Grid3DItem", "GridItem", "ImageItem", "LabelItem",
+    "LocalFrame", "LonLatFrame", "MeshItem", "ModelItem", "NodeMove", "PointSetItem",
+    "PolarFrame", "ShapeItem", "SphereItem", "Star", "StarCatalogue", "annulus", "circle",
+    "corridor", "ellipse", "map_outline", "read_star_catalogue", "sector", "star_catalogue",
 ]
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")

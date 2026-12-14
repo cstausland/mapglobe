@@ -349,8 +349,9 @@ class GlobeWidget(QWidget):
 
     def add_object(self, item, object_id):
         """Add or replace an object: a PointSetItem, LabelItem, ShapeItem, MeshItem,
-        SphereItem, ConeItem, ImageItem, GridItem or ModelItem (from mapglobe). ValueError
-        for an item whose fields were changed to values its constructor refuses."""
+        SphereItem, ConeItem, ImageItem, GridItem, ModelItem or Grid3DItem (from mapglobe).
+        ValueError for an item whose fields were changed to values its constructor
+        refuses."""
         self.globe.add_object(item, object_id)
 
     def remove_object_id(self, object_id):
