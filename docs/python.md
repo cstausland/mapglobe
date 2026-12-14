@@ -12,6 +12,15 @@ One package, `mapglobe`, in three parts:
 `mapglobe.qt` is built against Qt 6.12 and uses the Qt libraries that PySide6 has, so
 PySide6 must have the same minor version: the package asks for PySide6-Essentials 6.12.
 
+## Installing it
+
+```
+pip install mapglobe
+```
+
+The wheels are for Python 3.10 to 3.15 on Windows (x64), Linux (x86-64, glibc 2.34 or
+newer) and macOS (Apple silicon, 14 or newer). Elsewhere, build it (below).
+
 ## The widget
 
 ```python

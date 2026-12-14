@@ -110,7 +110,7 @@ The file is a GeoPackage 1.4: its `application_id` is 0x47504B47 ("GPKG"), and i
 the matrix set's bounds exactly (`max_x - min_x = matrix_width * tile_width *
 pixel_x_size`). So all levels share one top-left corner, and each level halves the
 resolution. `basemaps.json` describes every tile set that way (`top_left`,
-`resolution_z0`, `matrix_size_z0`, `zoom_scaling: powers_of_two`), so these all fit:
+`resolution_z0`, `matrix_size_z0`), so these all fit:
 - Web Mercator;
 - EPSG:4326, 2 × 1 tiles at zoom 0;
 - EPSG:3575 and UTM 33N, 1 × 1;
@@ -205,8 +205,9 @@ file made elsewhere.
   refused.
 - **The rows are flipped:** MBTiles counts them from the bottom, so `y = 2^z - 1 -
   tile_row`.
-- **The entry** comes from the `metadata` table: `name`, `attribution`, `bounds`,
-  `minzoom` and `maxzoom`.
+- **The entry:** the title, the attribution and the bounds come from the `metadata`
+  table (`name`, `attribution`, `bounds`), the zoom levels and the tile size from the
+  tiles themselves.
 
 ## 4. The rules
 
