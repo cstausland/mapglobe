@@ -593,6 +593,9 @@ std::vector<Ring> map_outline(const Item& item, const globe_terrain::HeightStore
         }
         return {ring};
     }
+    if (const auto* grid3d = std::get_if<Grid3DItem>(&item)) {
+        return globe_grids3d::footprint(volume_shape(*grid3d, nullptr));
+    }
     return {};
 }
 

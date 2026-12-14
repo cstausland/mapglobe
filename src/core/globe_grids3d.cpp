@@ -218,17 +218,28 @@ std::array<double, 2> beam_at(double ground_range, double height) {
     return {std::hypot(dx, dy), degrees_of(std::atan2(dy, dx))};
 }
 
-Vec3 cell_position(const Volume& volume, double lon, double lat, double height) {
-    const gg::GridFrame frame(volume.frame, volume.rows, volume.cols);
+namespace {
+
+/// cell_position with the volume's grid frame and vertical knots made once.
+Vec3 position_in(const Volume& volume, const gg::GridFrame& frame,
+                 const std::vector<std::array<double, 2>>& vertical, double lon, double lat,
+                 double height) {
     const double h = (height - volume.height_offset) / volume.height_scale;
     const auto [fx, fy] = frame.cell_position(lon, lat);
     if (!volume.polar()) {
-        return {fx, fy, layer_at(volume, h)};
+        return {fx, fy, piecewise(vertical, h, 0)};
     }
     // The grid frame's columns are by ground range: the slant range from it and the height
     const auto& p = std::get<gg::PolarFrame>(volume.frame);
     const auto [range, elevation] = beam_at(p.range0 + fx * p.drange, h - volume.antenna);
-    return {(range - p.range0) / p.drange, fy, layer_at(volume, elevation)};
+    return {(range - p.range0) / p.drange, fy, piecewise(vertical, elevation, 0)};
+}
+
+} // namespace
+
+Vec3 cell_position(const Volume& volume, double lon, double lat, double height) {
+    const gg::GridFrame frame(volume.frame, volume.rows, volume.cols);
+    return position_in(volume, frame, knots(volume), lon, lat, height);
 }
 
 Vec3 cell_point(const Volume& volume, double col, double row, double layer) {
@@ -513,7 +524,209 @@ gd::RenderPass camera_depth_pass(const gd::DepthSlice& slice, int target) {
     return pass;
 }
 
+std::optional<RayHit> ray_hit(const Volume& volume, const Layout& layout, const Bounds& box,
+                              Vec3 origin, Vec3 direction, double max_distance) {
+    // Into and out of the box (slabs along its axes), as volume.frag
+    const Vec3 o = box.axes * (origin - box.centre);
+    const Vec3 d = box.axes * direction;
+    double t_in = 0.0;
+    double t_out = max_distance;
+    for (int k = 0; k < 3; ++k) {
+        if (std::abs(d[k]) < 1e-12) {
+            if (std::abs(o[k]) > box.half[k]) {
+                return std::nullopt;
+            }
+            continue;
+        }
+        double t0 = (-box.half[k] - o[k]) / d[k];
+        double t1 = (box.half[k] - o[k]) / d[k];
+        if (t0 > t1) {
+            std::swap(t0, t1);
+        }
+        t_in = std::max(t_in, t0);
+        t_out = std::min(t_out, t1);
+    }
+    if (!(t_out > t_in)) {
+        return std::nullopt;
+    }
+    // Steps of about half a cell, each a step's true metres of opacity
+    const double metres = norm(direction);
+    const Vec3 along = Vec3{std::abs(d.x), std::abs(d.y), std::abs(d.z)} / metres;
+    double step = INF;
+    for (int k = 0; k < 3; ++k) {
+        step = std::min(step, STEP_CELLS * box.cell[k] / std::max(along[k], 1e-6));
+    }
+    const double steps =
+        std::clamp(std::ceil((t_out - t_in) * metres / step), 1.0, static_cast<double>(MAX_STEPS));
+    const double dt = (t_out - t_in) / steps;
+    const double true_metres = std::hypot(along.x, along.y, along.z / volume.height_scale);
+    const double exponent = dt * metres * true_metres / volume.opacity_distance;
+
+    const gg::GridFrame frame(volume.frame, volume.rows, volume.cols);
+    const std::vector<std::array<double, 2>> vertical = knots(volume);
+    const std::array<int, 3> counts = {volume.cols, volume.rows, volume.layers()};
+    const int colours = static_cast<int>(volume.colours.size());
+    // A cell along an axis: round the seam of the one that closes round (the texture's
+    // padding), else the edge's (the texture is clamped)
+    const auto along_axis = [&](int axis, int i) {
+        const int n = counts[static_cast<std::size_t>(axis)];
+        if (layout.wrap == axis + 1) {
+            return ((i % n) + n) % n;
+        }
+        return std::clamp(i, 0, n - 1);
+    };
+    double opacity = 0.0;
+    for (int k = 0; k < static_cast<int>(steps); ++k) {
+        const double t = t_in + (k + 0.5) * dt;
+        const gm::Geodetic g = gm::point_to_geodetic(origin + direction * t);
+        const Vec3 cell = position_in(volume, frame, vertical, g.lon, g.lat, g.height);
+        bool inside = true;
+        for (int a = 0; a < 3; ++a) {
+            inside =
+                inside && cell[a] >= -0.5 && cell[a] < counts[static_cast<std::size_t>(a)] - 0.5;
+        }
+        if (!inside) {
+            continue;
+        }
+        // The cells the step reads, each with its weight: smooth, the eight round it as
+        // linear filtering weighs them; else the nearest
+        const int corners = volume.smooth ? 8 : 1;
+        double covered = 0.0;
+        double sum = 0.0;
+        double heaviest = 0.0;
+        std::array<int, 3> chosen{};
+        for (int c = 0; c < corners; ++c) {
+            std::array<int, 3> at{};
+            double weight = 1.0;
+            for (int a = 0; a < 3; ++a) {
+                if (volume.smooth) {
+                    const double base = std::floor(cell[a]);
+                    const double f = cell[a] - base;
+                    const bool up = ((c >> a) & 1) != 0;
+                    weight *= up ? f : 1.0 - f;
+                    at[static_cast<std::size_t>(a)] =
+                        along_axis(a, static_cast<int>(base) + (up ? 1 : 0));
+                } else {
+                    at[static_cast<std::size_t>(a)] =
+                        along_axis(a, static_cast<int>(std::floor(cell[a] + 0.5)));
+                }
+            }
+            const float level =
+                volume
+                    .levels[(static_cast<std::size_t>(at[2]) * volume.rows + at[1]) * volume.cols +
+                            at[0]];
+            if (std::isnan(level) || !(weight > 0.0)) {
+                continue;
+            }
+            covered += weight;
+            sum += weight * std::clamp(static_cast<double>(level), -1.0, 1.0);
+            if (weight > heaviest) {
+                heaviest = weight;
+                chosen = at;
+            }
+        }
+        if (!(covered > 0.0)) {
+            continue;
+        }
+        const double level = sum / covered;
+        const gd::Rgba& colour =
+            level < 0.0 ? volume.below
+                        : volume.colours[static_cast<std::size_t>(
+                              std::min(static_cast<int>(level * colours), colours - 1))];
+        const double a = colour[3] * covered;
+        if (!(a > 0.0)) {
+            continue;
+        }
+        opacity += (1.0 - opacity) * (1.0 - std::pow(std::max(1.0 - a, 1e-6), exponent));
+        if (opacity >= PICK_OPACITY) {
+            RayHit hit;
+            hit.distance = t * metres;
+            hit.col = chosen[0];
+            hit.row = chosen[1];
+            hit.layer = chosen[2];
+            hit.index =
+                (static_cast<long long>(hit.layer) * volume.rows + hit.row) * volume.cols + hit.col;
+            return hit;
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<globe_outlines::Ring> footprint(const Volume& volume) {
+    const gg::GridFrame frame(volume.frame, volume.rows, volume.cols);
+    if (volume.polar()) {
+        // The beams on the ground: the lowest reaches furthest at the far end, the highest
+        // comes down nearest at the near end
+        const auto& p = std::get<gg::PolarFrame>(volume.frame);
+        const auto [lowest, highest] = vertical_range(volume);
+        const double near_range = std::max(p.range0 - 0.5 * p.drange, 0.0);
+        const double far_range = p.range0 + (volume.cols - 0.5) * p.drange;
+        const double outer = beam_point(far_range, lowest)[0];
+        const double inner = near_range > 0.0 ? beam_point(near_range, highest)[0] : 0.0;
+        const bool hole = inner > 0.0 && inner < outer;
+        if (frame.wrap_rows()) {
+            if (hole) {
+                return globe_outlines::annulus(p.center_lon, p.center_lat, outer, inner);
+            }
+            return {globe_outlines::circle(p.center_lon, p.center_lat, outer)};
+        }
+        double from = p.azimuth0 - 0.5 * p.dazimuth;
+        double to = p.azimuth0 + (volume.rows - 0.5) * p.dazimuth;
+        if (p.dazimuth < 0.0) {
+            std::swap(from, to); // the sector goes round clockwise
+        }
+        return {globe_outlines::sector(p.center_lon, p.center_lat, outer, from, to,
+                                       hole ? inner : 0.0)};
+    }
+    // The cells' outer edge, side by side; a local frame's sides bend in longitude and
+    // latitude, so at least 8 pieces each
+    const double c0 = -0.5;
+    const double c1 = volume.cols - 0.5;
+    const double r0 = -0.5;
+    const double r1 = volume.rows - 0.5;
+    const double ends[5][2] = {{c0, r0}, {c1, r0}, {c1, r1}, {c0, r1}, {c0, r0}};
+    const int least = volume.frame.index() == FRAME_LOCAL ? 8 : 1;
+    globe_outlines::Ring ring;
+    for (int k = 0; k < 4; ++k) {
+        const auto a = frame.cell_lonlat(ends[k][0], ends[k][1]);
+        const auto b = frame.cell_lonlat(ends[k + 1][0], ends[k + 1][1]);
+        const double span = std::max(std::abs(b[0] - a[0]), std::abs(b[1] - a[1]));
+        const int pieces =
+            std::clamp(static_cast<int>(std::ceil(span / FOOTPRINT_STEP)), least, 3600);
+        for (int i = 0; i < pieces; ++i) {
+            const double f = static_cast<double>(i) / pieces;
+            const auto q = frame.cell_lonlat(ends[k][0] + f * (ends[k + 1][0] - ends[k][0]),
+                                             ends[k][1] + f * (ends[k + 1][1] - ends[k][1]));
+            ring.push_back({q[0], q[1], 0.0});
+        }
+    }
+    ring.push_back(ring.front());
+    // Longitudes on from the one before, not across the antimeridian
+    for (std::size_t i = 1; i < ring.size(); ++i) {
+        const double step_lon = ring[i][0] - ring[i - 1][0];
+        ring[i][0] = ring[i - 1][0] + step_lon - 360.0 * std::round(step_lon / 360.0);
+    }
+    return {ring};
+}
+
 // ----------------------------------------------------------------- VolumeSet
+
+std::optional<std::pair<std::string, RayHit>> VolumeSet::hit(Vec3 origin, Vec3 direction,
+                                                             double max_distance) const {
+    std::optional<std::pair<std::string, RayHit>> best;
+    double limit = max_distance;
+    for (const auto& [id, entry] : entries) {
+        if (!entry.visible || !entry.box) {
+            continue;
+        }
+        if (const auto found =
+                ray_hit(entry.volume, entry.layout, *entry.box, origin, direction, limit)) {
+            limit = found->distance;
+            best = {{id, *found}};
+        }
+    }
+    return best;
+}
 
 void VolumeSet::set(const std::string& id, Volume volume) {
     check(volume);

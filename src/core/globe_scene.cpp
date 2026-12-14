@@ -1024,8 +1024,8 @@ void GlobeScene::pointer_leave() {
 // ----------------------------------------------------------------- picking
 
 std::pair<std::string, long long> GlobeScene::object_at(double x, double y) const {
-    const auto found =
-        globe_picking::pick(camera, points, lines, meshes, x, y, terrain_drawn(), &images, &models);
+    const auto found = globe_picking::pick(camera, points, lines, meshes, x, y, terrain_drawn(),
+                                           &images, &models, &grids3d);
     if (!found) {
         return {"", -1};
     }
@@ -1282,8 +1282,8 @@ void GlobeScene::camera_changed() {
 }
 
 void GlobeScene::context_menu(double x, double y) {
-    const auto found =
-        globe_picking::pick(camera, points, lines, meshes, x, y, terrain_drawn(), &images, &models);
+    const auto found = globe_picking::pick(camera, points, lines, meshes, x, y, terrain_drawn(),
+                                           &images, &models, &grids3d);
     const std::string object_id = found ? found->object_id : "";
     std::optional<Vec3> point = ground_under(camera, x, y);
     if (!point && found) {
@@ -1302,8 +1302,8 @@ void GlobeScene::clicked(double x, double y) {
         ruler_click(x, y);
         return;
     }
-    const auto found =
-        globe_picking::pick(camera, points, lines, meshes, x, y, terrain_drawn(), &images, &models);
+    const auto found = globe_picking::pick(camera, points, lines, meshes, x, y, terrain_drawn(),
+                                           &images, &models, &grids3d);
     if (found) {
         const gm::Geodetic g = gm::point_to_geodetic(found->point);
         listener->object_clicked(found->object_id, found->index, g.lon, g.lat);
@@ -1324,7 +1324,7 @@ void GlobeScene::double_clicked(double x, double y) {
     const std::optional<Vec3> point = ground_under(camera, x, y);
     if (point) {
         const auto found = globe_picking::pick(camera, points, lines, meshes, x, y, terrain_drawn(),
-                                               &images, &models);
+                                               &images, &models, &grids3d);
         const std::string object_id = found ? found->object_id : "";
         const gm::Geodetic g = gm::point_to_geodetic(*point);
         listener->double_clicked(object_id, g.lon, g.lat, double_click_modifiers);

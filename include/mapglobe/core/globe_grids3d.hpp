@@ -37,6 +37,7 @@
 #include <mapglobe/core/globe_camera.hpp>
 #include <mapglobe/core/globe_device.hpp>
 #include <mapglobe/core/globe_grids.hpp>
+#include <mapglobe/core/globe_outlines.hpp>
 #include <mapglobe/core/vec.hpp>
 
 #include <array>
@@ -61,6 +62,8 @@ constexpr double STEP_CELLS = 0.5;            // steps of about half a cell alon
 constexpr int BOUNDS_STEPS = 32;              // the box: points on each face, this many each way
 constexpr double RADAR_EARTH_RADIUS = 6371000.0; // the 4/3 Earth's radius before 4/3, metres
 constexpr double RADAR_K = 4.0 / 3.0;
+constexpr double PICK_OPACITY = 0.5;   // a pick: where a ray's opacity reaches this
+constexpr double FOOTPRINT_STEP = 0.1; // degrees along a footprint's edge between its points
 constexpr int FRAME_LONLAT = 0; // the frame's kind in a draw row (globe_grids::Frame's index)
 constexpr int FRAME_LOCAL = 1;
 constexpr int FRAME_POLAR = 2;
@@ -185,6 +188,30 @@ globe_device::Row volume_row(const Volume& volume, const Layout& layout, const B
 /// the volume pipeline to read where its rays stop. Each surface tile once.
 globe_device::RenderPass camera_depth_pass(const globe_device::DepthSlice& slice, int target);
 
+/// Where a ray through a volume gathers PICK_OPACITY of opacity, as the volume pipeline
+/// draws it (each step at its middle): the distance along the ray (metres), and the cell
+/// there, of those the step reads that have a value the one that weighs most (smooth: of the
+/// eight round it; else the nearest), with its index in the levels.
+struct RayHit {
+    double distance = 0.0;
+    int col = 0;
+    int row = 0;
+    int layer = 0;
+    long long index = 0; // (layer x rows + row) x cols + col
+};
+/// The ray: from origin along the unit vector direction (ECEF), stopped at max_distance
+/// (the ground or an object). Nothing where it does not gather that much before.
+std::optional<RayHit> ray_hit(const Volume& volume, const Layout& layout, const Bounds& box,
+                              Vec3 origin, Vec3 direction, double max_distance);
+
+/// The ground under a volume, as rings of longitude, latitude and 0 (closed): a lon/lat or
+/// local frame's outer edge, in pieces of at most FOOTPRINT_STEP degrees (a frame of 360
+/// degrees of columns: the band between its edges' latitudes); a polar frame's beams on the
+/// 4/3 Earth, from where the highest reaches the ground nearest to where the lowest reaches
+/// it furthest: a circle, a ring with a hole (two rings) or, without 360 degrees of rays, a
+/// sector.
+std::vector<globe_outlines::Ring> footprint(const Volume& volume);
+
 /// The volumes in the scene and their textures.
 class VolumeSet {
 public:
@@ -207,6 +234,10 @@ public:
     bool empty() const { return entries.empty(); }
     /// Destroy the retired textures and make the missing ones.
     void upload(globe_device::RenderDevice& device);
+    /// The nearest shown volume where a ray gathers PICK_OPACITY before max_distance
+    /// (ray_hit): its id and where.
+    std::optional<std::pair<std::string, RayHit>> hit(Vec3 origin, Vec3 direction,
+                                                      double max_distance) const;
     /// The volumes in view into the slices they reach, after what is there (drawn last).
     /// depth_targets: the camera's depth target of each slice (empty: none). Returns
     /// whether any was added.

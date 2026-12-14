@@ -518,25 +518,36 @@ std::optional<PickResult> pick_models(const globe_camera::GlobeCamera& camera,
     return best;
 }
 
-std::optional<PickResult>
-pick(const globe_camera::GlobeCamera& camera, const globe_points::PointSets& points,
-     const globe_lines::LineSets& lines, const globe_meshes::MeshSets& meshes, double x, double y,
-     const globe_tiles::SurfaceTiles* terrain, const globe_images::ImageSets* images,
-     const globe_models::ModelSets* models) {
-    if (auto found = pick_points(camera, points.culled, x, y, terrain)) {
-        return found;
+std::optional<PickResult> pick_volumes(const globe_camera::GlobeCamera& camera,
+                                       const globe_grids3d::VolumeSet& volumes, double x, double y,
+                                       const globe_tiles::SurfaceTiles* terrain) {
+    if (volumes.empty()) {
+        return std::nullopt;
     }
-    std::vector<globe_chunks::ChunkedSet*> ground_lines;
+    const globe_camera::Ray ray = camera.pixel_ray(x, y);
+    double ground = gm::ray_ellipsoid(ray.origin, ray.direction, 0.0);
     if (terrain != nullptr) {
-        for (globe_chunks::ChunkedSet* s : lines.shown) {
-            if (s->ground) {
-                ground_lines.push_back(s);
-            }
+        if (const std::optional<double> t = terrain->ray_ground(ray.origin, ray.direction)) {
+            ground = *t;
         }
     }
-    if (auto found = pick_lines(camera, lines.culled, x, y, terrain, ground_lines)) {
-        return found;
+    const double limit = ground > 0.0 && std::isfinite(ground) ? ground : INF;
+    const auto found = volumes.hit(ray.origin, ray.direction, limit);
+    if (!found) {
+        return std::nullopt;
     }
+    return PickResult{found->first, found->second.index, go::PartKind::grids3d,
+                      ray.origin + ray.direction * found->second.distance};
+}
+
+namespace {
+
+/// The image or the mesh (or model) under the pixel, as pick weighs them.
+std::optional<PickResult> nearest_surface(const globe_camera::GlobeCamera& camera,
+                                          const globe_meshes::MeshSets& meshes, double x, double y,
+                                          const globe_tiles::SurfaceTiles* terrain,
+                                          const globe_images::ImageSets* images,
+                                          const globe_models::ModelSets* models) {
     std::optional<PickResult> mesh = pick_meshes(camera, meshes.culled, x, y, terrain);
     if (models != nullptr) {
         // A model and a mesh: the nearer
@@ -556,6 +567,41 @@ pick(const globe_camera::GlobeCamera& camera, const globe_points::PointSets& poi
     const double to_mesh = norm(mesh->point - eye);
     return norm(image->point - eye) < to_mesh - std::max(1.0, to_mesh * HIDDEN_MARGIN) ? image
                                                                                        : mesh;
+}
+
+} // namespace
+
+std::optional<PickResult>
+pick(const globe_camera::GlobeCamera& camera, const globe_points::PointSets& points,
+     const globe_lines::LineSets& lines, const globe_meshes::MeshSets& meshes, double x, double y,
+     const globe_tiles::SurfaceTiles* terrain, const globe_images::ImageSets* images,
+     const globe_models::ModelSets* models, const globe_grids3d::VolumeSet* volumes) {
+    if (auto found = pick_points(camera, points.culled, x, y, terrain)) {
+        return found;
+    }
+    std::vector<globe_chunks::ChunkedSet*> ground_lines;
+    if (terrain != nullptr) {
+        for (globe_chunks::ChunkedSet* s : lines.shown) {
+            if (s->ground) {
+                ground_lines.push_back(s);
+            }
+        }
+    }
+    if (auto found = pick_lines(camera, lines.culled, x, y, terrain, ground_lines)) {
+        return found;
+    }
+    std::optional<PickResult> surface =
+        nearest_surface(camera, meshes, x, y, terrain, images, models);
+    if (volumes != nullptr) {
+        // A 3D grid where it gathers half its opacity before the mesh, model or image
+        if (std::optional<PickResult> volume = pick_volumes(camera, *volumes, x, y, terrain)) {
+            const Vec3 eye = camera.pixel_ray(x, y).origin;
+            if (!surface || norm(volume->point - eye) < norm(surface->point - eye)) {
+                return volume;
+            }
+        }
+    }
+    return surface;
 }
 
 } // namespace mapglobe::globe_picking

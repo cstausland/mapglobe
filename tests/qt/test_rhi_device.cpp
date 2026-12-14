@@ -35,7 +35,9 @@
 #include <numbers>
 #include <rhi/qrhi.h>
 #include <set>
+#include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace gd = mapglobe::globe_device;
@@ -1265,6 +1267,14 @@ TEST_CASE("GlobeView: a volume's colours, each cell's or blended, and the below 
     const QRgb green = qRgb(0, 255, 0);
     const QRgb blue = qRgb(0, 0, 255);
 
+    // What a pick there finds: the cell of the top layer (its index (1 x 1 + 0) x 3 + col),
+    // or nothing
+    auto picked = [&](double column) {
+        const QPoint at = pixel_at(column);
+        return view.object_at(at.x() + 0.5, at.y() + 0.5);
+    };
+    using Picked = std::pair<std::string, long long>;
+
     cloud.smooth = false;
     view.add_object(cloud, "cloud");
     const QImage nearest = drawn(rhi, view, offscreen);
@@ -1272,6 +1282,9 @@ TEST_CASE("GlobeView: a volume's colours, each cell's or blended, and the below 
     colour_is(nearest, 0.75, red);
     colour_is(nearest, 1.35, red);
     colour_is(nearest, 2.0, blue);
+    CHECK(picked(0.0) == Picked{"cloud", 3});
+    CHECK(picked(0.75) == Picked{"cloud", 4});
+    CHECK(picked(2.0) == Picked{"cloud", 5});
 
     cloud.smooth = true;
     view.add_object(cloud, "cloud");
@@ -1280,12 +1293,15 @@ TEST_CASE("GlobeView: a volume's colours, each cell's or blended, and the below 
     colour_is(blended, 0.75, white); // -0.05
     colour_is(blended, 1.35, green); // 0.38
     colour_is(blended, 2.0, blue);
+    CHECK(picked(0.75) == Picked{"cloud", 4}); // of the cells blended, the one that weighs most
 
     cloud.below_colour = "";
     view.add_object(cloud, "cloud");
     const QImage without_below = drawn(rhi, view, offscreen);
     colour_is(without_below, 0.0, ground.pixel(pixel_at(0.0)));
     colour_is(without_below, 2.0, blue);
+    CHECK(picked(0.0).first.empty()); // seen through, picked through
+    CHECK(picked(2.0) == Picked{"cloud", 5});
     view.release_resources();
     view.shutdown();
     CHECK(rhi->isDeviceLost() == false);

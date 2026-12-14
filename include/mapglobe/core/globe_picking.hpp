@@ -10,7 +10,8 @@
 //    and on the ground where the ground under the cursor is in one (the last drawn first).
 //    An image is picked before a mesh only where it is nearer by more than HIDDEN_MARGIN
 //    (a fill on the ground is drawn over an image there). Models (globe_models) are picked
-//    as meshes are, by their triangles.
+//    as meshes are, by their triangles. A 3D grid (globe_grids3d) is picked where the ray
+//    gathers half its opacity, if that is nearer than these.
 // Within points and lines the nearest to the eye wins. Only the parts of objects can be
 // picked (not coastlines or the graticule), and nothing behind the Earth.
 //
@@ -21,6 +22,7 @@
 #pragma once
 
 #include <mapglobe/core/globe_camera.hpp>
+#include <mapglobe/core/globe_grids3d.hpp>
 #include <mapglobe/core/globe_images.hpp>
 #include <mapglobe/core/globe_lines.hpp>
 #include <mapglobe/core/globe_meshes.hpp>
@@ -95,15 +97,23 @@ std::optional<PickResult> pick_images(const globe_camera::GlobeCamera& camera,
 std::optional<PickResult> pick_models(const globe_camera::GlobeCamera& camera,
                                       const globe_models::ModelSets& models, double x, double y,
                                       const globe_tiles::SurfaceTiles* terrain = nullptr);
+/// The 3D grid under the pixel (globe_grids3d): the nearest shown one where the pixel's ray
+/// gathers half its opacity before the ground (ray_hit). Its index is that cell's in its
+/// levels, (layer x rows + row) x cols + col; its point where the ray is then.
+std::optional<PickResult> pick_volumes(const globe_camera::GlobeCamera& camera,
+                                       const globe_grids3d::VolumeSet& volumes, double x, double y,
+                                       const globe_tiles::SurfaceTiles* terrain = nullptr);
 /// The object under the logical pixel (x, y), from the sets the last frame culled. terrain:
-/// the surface, when it has terrain (null: the ellipsoid is the ground). images, models: none
-/// when null (a model is picked as a mesh is: the nearer of the two).
+/// the surface, when it has terrain (null: the ellipsoid is the ground). images, models,
+/// volumes: none when null (a model is picked as a mesh is: the nearer of the two; a 3D grid
+/// where it is nearer than a mesh, a model or an image).
 std::optional<PickResult> pick(const globe_camera::GlobeCamera& camera,
                                const globe_points::PointSets& points,
                                const globe_lines::LineSets& lines,
                                const globe_meshes::MeshSets& meshes, double x, double y,
                                const globe_tiles::SurfaceTiles* terrain = nullptr,
                                const globe_images::ImageSets* images = nullptr,
-                               const globe_models::ModelSets* models = nullptr);
+                               const globe_models::ModelSets* models = nullptr,
+                               const globe_grids3d::VolumeSet* volumes = nullptr);
 
 } // namespace mapglobe::globe_picking

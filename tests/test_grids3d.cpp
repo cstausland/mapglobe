@@ -654,7 +654,7 @@ TEST_CASE("grids3d: a 3D grid as an object") {
     const go::Grid3DItem item = small_item();
     CHECK_NOTHROW(go::validate(item));
     CHECK(go::build_parts(item, "cloud").empty());
-    CHECK(go::map_outline(item).empty());
+    CHECK(go::map_outline(item).size() == 1); // its footprint (below)
     CHECK(go::follows_sea(item));
     CHECK_FALSE(go::follows_ground(item));
     const g3::Volume v = go::volume_of(item);
@@ -856,5 +856,250 @@ TEST_CASE("grids3d: the scene draws a 3D grid in view, after a depth pass") {
         frame = scene.render(device);
         CHECK(volume_draws(frame).empty());
         CHECK(frame.passes.size() == 1);
+    }
+}
+
+namespace {
+
+/// A ray straight down onto an ECEF point, from `above` metres over it: origin and direction.
+std::pair<Vec3, Vec3> down_onto(Vec3 point, double above) {
+    const gm::Geodetic g = gm::point_to_geodetic(point);
+    const Vec3 from = gm::geodetic_to_ecef_scalar(g.lon, g.lat, g.height + above);
+    return {from, (point - from) / norm(point - from)};
+}
+
+} // namespace
+
+TEST_CASE("grids3d: a ray gathers half its opacity in the cell it reaches, in each frame") {
+    for (const char* kind : {"lonlat", "local", "polar"}) {
+        for (const bool smooth : {false, true}) {
+            CAPTURE(kind);
+            CAPTURE(smooth);
+            g3::Volume v = framed(kind);
+            v.smooth = smooth;
+            // One cell with a value, its colour opaque within a metre
+            const bool polar = std::string(kind) == "polar";
+            const int col = 3;
+            const int row = polar ? 40 : 2;
+            const int layer = 2;
+            const long long index = (static_cast<long long>(layer) * v.rows + row) * v.cols + col;
+            std::fill(v.levels.begin(), v.levels.end(), NONE);
+            v.levels[static_cast<std::size_t>(index)] = 0.5f;
+            v.colours = {{1.0, 0.0, 0.0, 1.0}};
+            v.opacity_distance = 1.0;
+            const g3::Layout layout = g3::layout(v);
+            const auto box = g3::bounds(v);
+            REQUIRE(box);
+            const Vec3 centre = g3::cell_point(v, col, row, layer);
+            const auto [from, direction] = down_onto(centre, 30000.0);
+            const auto hit = g3::ray_hit(v, layout, *box, from, direction, 1e9);
+            REQUIRE(hit);
+            CHECK(hit->col == col);
+            CHECK(hit->row == row);
+            CHECK(hit->layer == layer);
+            CHECK(hit->index == index);
+            // Above its centre, within the cell (blended: within the next layer's centre)
+            const double to_centre = norm(centre - from);
+            CHECK(hit->distance < to_centre);
+            CHECK(hit->distance > to_centre - (smooth ? 1000.0 : 500.0));
+            // Stopped before it, by the ground or an object: nothing
+            CHECK_FALSE(g3::ray_hit(v, layout, *box, from, direction, to_centre - 1000.0));
+        }
+    }
+}
+
+TEST_CASE("grids3d: a ray's opacity: its colours, per true metre, and where it goes") {
+    g3::Volume v = framed("lonlat"); // 50 m to 1000 m, drawn 25 m higher and twice as high
+    v.colours = {{1.0, 0.0, 0.0, 0.5}};
+    v.opacity_distance = 500.0; // half opaque in 500 true metres: at 500 m
+    const auto hit_height = [](const g3::Volume& volume) -> std::optional<double> {
+        const auto box = g3::bounds(volume);
+        REQUIRE(box);
+        const auto [from, direction] = down_onto(g3::cell_point(volume, 2.0, 2.0, 0.0), 30000.0);
+        const auto hit = g3::ray_hit(volume, g3::layout(volume), *box, from, direction, 1e9);
+        if (!hit) {
+            return std::nullopt;
+        }
+        return gm::point_to_geodetic(from + direction * hit->distance).height;
+    };
+    // Steps of half the thinnest layer (100 m): 50 true metres
+    const auto twice = hit_height(v);
+    REQUIRE(twice);
+    CHECK(std::abs(*twice - (25.0 + 2.0 * 500.0)) < 110.0);
+    v.height_scale = 1.0;
+    const auto once = hit_height(v);
+    REQUIRE(once);
+    CHECK(std::abs(*once - (25.0 + 500.0)) < 55.0);
+
+    // The level 0.5 takes the second of two colours: nothing where it is clear; and less
+    // opacity than half on the way through, nothing
+    g3::Volume clear = v;
+    clear.colours = {{0.0, 0.0, 1.0, 0.9}, {1.0, 0.0, 0.0, 0.0}};
+    CHECK_FALSE(hit_height(clear));
+    clear.colours = {{1.0, 0.0, 0.0, 0.0}, {0.0, 0.0, 1.0, 0.9}};
+    CHECK(hit_height(clear));
+    g3::Volume thin = v;
+    thin.opacity_distance = 5000.0;
+    CHECK_FALSE(hit_height(thin));
+    // Below 0: the below colour, clear by default
+    g3::Volume below = v;
+    std::fill(below.levels.begin(), below.levels.end(), -0.5f);
+    CHECK_FALSE(hit_height(below));
+    below.below = {0.0, 1.0, 0.0, 0.5};
+    CHECK(hit_height(below));
+
+    // Beside the box: nothing
+    const auto box = g3::bounds(v);
+    REQUIRE(box);
+    const auto [from, direction] = down_onto(g3::cell_point(v, 9.0, 2.0, 0.0), 30000.0);
+    CHECK_FALSE(g3::ray_hit(v, g3::layout(v), *box, from, direction, 1e9));
+}
+
+TEST_CASE("grids3d: the nearest shown volume is hit") {
+    g3::VolumeSet set;
+    g3::Volume low = framed("lonlat");
+    low.colours = {{1.0, 0.0, 0.0, 1.0}};
+    low.opacity_distance = 1.0;
+    g3::Volume high = low;
+    high.height_offset = 5000.0;
+    set.set("low", low);
+    set.set("high", high);
+    const auto [from, direction] = down_onto(g3::cell_point(low, 2.0, 2.0, 0.0), 30000.0);
+    auto found = set.hit(from, direction, 1e9);
+    REQUIRE(found);
+    CHECK(found->first == "high");
+    set.set_visible("high", false);
+    found = set.hit(from, direction, 1e9);
+    REQUIRE(found);
+    CHECK(found->first == "low");
+    // Stopped before both
+    CHECK_FALSE(set.hit(from, direction, 1000.0));
+}
+
+TEST_CASE("grids3d: the footprint, a frame's outer edge or a radar's ground") {
+    namespace gol = mapglobe::globe_outlines;
+    const auto has = [](const gol::Ring& ring, double lon, double lat) {
+        return std::any_of(ring.begin(), ring.end(), [&](const gol::GeoPoint& p) {
+            return std::abs(p[0] - lon) < 1e-9 && std::abs(p[1] - lat) < 1e-9;
+        });
+    };
+    // A lon/lat frame's cells' outer edge, closed, on the ground
+    const g3::Volume lonlat = framed("lonlat");
+    auto rings = g3::footprint(lonlat);
+    REQUIRE(rings.size() == 1);
+    const gol::Ring& box = rings[0];
+    CHECK(box.front() == box.back());
+    CHECK(has(box, 9.95, 59.975));
+    CHECK(has(box, 10.55, 59.975));
+    CHECK(has(box, 10.55, 60.225));
+    CHECK(has(box, 9.95, 60.225));
+    for (const gol::GeoPoint& p : box) {
+        CHECK(p[2] == 0.0);
+    }
+    // All the way round: the band between its edges, its longitudes on without a jump
+    g3::Volume round = lonlat;
+    round.frame = gg::LonLatFrame{-179.5, 10.0, 1.0, 1.0};
+    round.cols = 360;
+    round.levels.assign(static_cast<std::size_t>(round.cols) * round.rows * round.layers(), 0.5f);
+    rings = g3::footprint(round);
+    REQUIRE(rings.size() == 1);
+    double west = 1e9;
+    double east = -1e9;
+    for (std::size_t i = 0; i < rings[0].size(); ++i) {
+        west = std::min(west, rings[0][i][0]);
+        east = std::max(east, rings[0][i][0]);
+        if (i > 0) {
+            CHECK(std::abs(rings[0][i][0] - rings[0][i - 1][0]) <= 1.0);
+        }
+    }
+    CHECK(east - west == doctest::Approx(360.0));
+
+    // A local frame's corners, with its sides between
+    const g3::Volume local = framed("local");
+    rings = g3::footprint(local);
+    REQUIRE(rings.size() == 1);
+    CHECK(rings[0].size() >= 33);
+    const gg::GridFrame frame(local.frame, local.rows, local.cols);
+    for (const auto& [c, r] : std::vector<std::pair<double, double>>{
+             {-0.5, -0.5}, {5.5, -0.5}, {5.5, 4.5}, {-0.5, 4.5}}) {
+        const auto at = frame.cell_lonlat(c, r);
+        CHECK(has(rings[0], at[0], at[1]));
+    }
+
+    // A radar: out to where its lowest beam reaches the ground furthest; from its centre
+    // (gates from 0), or with a hole where its highest comes down nearest
+    g3::Volume radar = framed("polar"); // gates from 0 to 6 km, sweeps from 0 to 6.5 degrees
+    const auto distance = [&](const gol::GeoPoint& p) {
+        return gl::wgs84_inverse(10.3, 60.1, p[0], p[1]).distance;
+    };
+    const double outer = g3::beam_point(6000.0, 0.0)[0];
+    rings = g3::footprint(radar);
+    REQUIRE(rings.size() == 1);
+    CHECK(distance(rings[0][3]) == doctest::Approx(outer).epsilon(1e-6));
+    radar.frame = gg::PolarFrame{10.3, 60.1, 2500.0, 1000.0, 0.5, 1.0};
+    rings = g3::footprint(radar);
+    REQUIRE(rings.size() == 2);
+    CHECK(distance(rings[0][3]) == doctest::Approx(g3::beam_point(8000.0, 0.0)[0]).epsilon(1e-6));
+    CHECK(distance(rings[1][3]) == doctest::Approx(g3::beam_point(2000.0, 6.5)[0]).epsilon(1e-6));
+    // Fewer rays than a turn: a sector, from the first ray's edge clockwise to the last's
+    radar.rows = 90;
+    radar.levels.resize(static_cast<std::size_t>(radar.cols) * radar.rows * radar.layers());
+    rings = g3::footprint(radar);
+    REQUIRE(rings.size() == 1);
+    CHECK(rings[0] == gol::sector(10.3, 60.1, g3::beam_point(8000.0, 0.0)[0], 0.0, 90.0,
+                                  g3::beam_point(2000.0, 6.5)[0]));
+
+    // An item's outline on a 2D map is its footprint
+    CHECK(go::map_outline(small_item()) == g3::footprint(small_volume()));
+}
+
+TEST_CASE("grids3d: the scene picks a 3D grid where it gathers half its opacity") {
+    gd::Host host;
+    gs::GlobeScene scene(host);
+    scene.resize(800, 600, 1.0);
+    gd::RecordingDevice device;
+    // Straight down onto the middle of cell (1, 1)
+    gs::ViewState view;
+    view.lon = 10.1;
+    view.lat = 60.05;
+    view.height = 5000.0;
+    view.heading = 0.0;
+    view.tilt = 0.0;
+    scene.apply_view_state(view);
+    go::Grid3DItem cloud = small_item();
+    cloud.opacity_distance = 10.0; // half within a few metres
+    scene.add_object(cloud, "cloud");
+    scene.render(device);
+    using Picked = std::pair<std::string, long long>;
+    // The top layer's cell: (2 x 3 + 1) x 4 + 1
+    CHECK(scene.object_at(400.0, 300.0) == Picked{"cloud", 29});
+
+    SUBCASE("through a cell without a value, and one of a clear colour, to none") {
+        cloud.levels[29] = NONE;
+        scene.add_object(cloud, "cloud");
+        CHECK(scene.object_at(400.0, 300.0) == Picked{"cloud", 17});
+        cloud.levels[17] = -0.5f;
+        cloud.below_colour = "";
+        scene.add_object(cloud, "cloud");
+        CHECK(scene.object_at(400.0, 300.0).first.empty()); // the cell under it has none
+    }
+    SUBCASE("a fill in front of it is picked instead; one behind it is not") {
+        go::ShapeItem fill;
+        fill.closed = true;
+        fill.fill_colour = "#80ffffff";
+        fill.altitude_mode = "msl";
+        const auto at = [&](double alt) {
+            fill.rings = {
+                {{10.05, 60.0, alt}, {10.15, 60.0, alt}, {10.15, 60.1, alt}, {10.05, 60.1, alt}}};
+            scene.add_object(fill, "fill");
+            scene.render(device);
+            return scene.object_at(400.0, 300.0).first;
+        };
+        CHECK(at(2000.0) == "fill");
+        CHECK(at(20.0) == "cloud");
+    }
+    SUBCASE("hidden: not picked") {
+        scene.set_object_visible("cloud", false);
+        CHECK(scene.object_at(400.0, 300.0).first.empty());
     }
 }

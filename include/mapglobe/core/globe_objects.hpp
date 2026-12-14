@@ -333,8 +333,9 @@ struct ModelItem {
 /// between the cells' centres (else each cell one colour). At most globe_grids3d::MAX_CELLS_ALONG
 /// cells along an axis and globe_grids3d::MAX_CELLS in all. Unlit, its own colours in both looks;
 /// in the lit look seen through the haze, as other objects are. It casts no shadows. Drawn after
-/// everything else, stopped by the ground and the objects in it. On a 2D map: nothing
-/// (map_outline).
+/// everything else, stopped by the ground and the objects in it. Picked where the ray gathers half
+/// its opacity; its index is that cell's in its levels, (layer x rows + row) x cols + col. On a 2D
+/// map: its footprint (map_outline).
 struct Grid3DItem {
     globe_grids::Frame frame;
     int rows = 0;
@@ -369,8 +370,10 @@ ShapeItem as_drawn(const ShapeItem& item);
 /// What a 2D map draws for a new 3D object, as rings: a shape's own (a corridor's bands, an
 /// open shape's lines), a sphere's outline seen from above (closed), a cone's footprint (if
 /// it has one and reaches the Earth), or else its outline seen from above; an image's outline
-/// (closed). Points, labels and meshes: none, as they have their own. store: as for build_parts
-/// (what the heights count from, the exaggeration), for a cone's footprint as on the globe.
+/// (closed); a 3D grid's footprint (globe_grids3d::footprint: its frame's outer edge, a radar's
+/// ground under its beams). Points, labels, meshes and grids: none, as they have their own.
+/// store: as for build_parts (what the heights count from, the exaggeration), for a cone's
+/// footprint as on the globe.
 std::vector<Ring> map_outline(const Item& item, const globe_terrain::HeightStore* store = nullptr);
 
 /// The item's altitude_mode, "auto" decided: "ground" or "msl".
@@ -385,8 +388,8 @@ bool follows_ground(const Item& item);
 bool follows_sea(const Item& item);
 
 /// What draws a part: the line, point, mesh, image or model sets (grids: the image sets
-/// too).
-enum class PartKind { lines, points, meshes, images, grids, models };
+/// too). grids3d: a 3D grid, which the scene's volumes draw (no parts; a pick's kind).
+enum class PartKind { lines, points, meshes, images, grids, models, grids3d };
 
 struct Part {
     PartKind kind;
