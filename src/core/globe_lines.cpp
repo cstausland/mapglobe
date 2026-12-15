@@ -127,8 +127,34 @@ Segments segment_points(std::span<const float> instances) {
         };
         out.starts.push_back({at(0) + at(3), at(1) + at(4), at(2) + at(5)});
         out.ends.push_back({at(6) + at(9), at(7) + at(10), at(8) + at(11)});
+        out.start_measures.push_back(at(14) + at(15));
+        out.end_measures.push_back(at(16) + at(17));
     }
     return out;
+}
+
+void cut_segments(Segments& segments, const gc::MeasureRange& range) {
+    Segments kept;
+    for (std::size_t k = 0; k < segments.starts.size(); ++k) {
+        const double ma = segments.start_measures[k];
+        const double mb = segments.end_measures[k];
+        if (!(range.from < range.to && mb > range.from && ma < range.to)) {
+            continue;
+        }
+        double t0 = 0.0;
+        double t1 = 1.0;
+        if (mb > ma) {
+            t0 = std::max(0.0, (range.from - ma) / (mb - ma));
+            t1 = std::min(1.0, (range.to - ma) / (mb - ma));
+        }
+        const Vec3 a = segments.starts[k];
+        const Vec3 step = segments.ends[k] - a;
+        kept.starts.push_back(a + step * t0);
+        kept.ends.push_back(a + step * t1);
+        kept.start_measures.push_back(ma + (mb - ma) * t0);
+        kept.end_measures.push_back(ma + (mb - ma) * t1);
+    }
+    segments = std::move(kept);
 }
 
 double wrap_difference(double d) {
@@ -142,11 +168,12 @@ double mercator_y(double lat) {
 
 Densified densify_path(std::span<const double> lons, std::span<const double> lats,
                        std::span<const double> heights, std::span<const std::int64_t> starts,
-                       double step, const std::string& path) {
+                       double step, const std::string& path, std::span<const double> measures) {
     const std::size_t count = lons.size();
     auto height_at = [&](std::size_t i) {
         return heights.size() == 1 ? heights[0] : heights[i];
     };
+    const bool measured = !measures.empty();
     Densified out;
     for (std::size_t p = 0; p < starts.size(); ++p) {
         const std::size_t start = static_cast<std::size_t>(starts[p]);
@@ -205,12 +232,18 @@ Densified densify_path(std::span<const double> lons, std::span<const double> lat
                 out.lons.push_back(new_lon);
                 out.lats.push_back(new_lat);
                 out.heights.push_back(height_at(a) + (height_at(b) - height_at(a)) * f);
+                if (measured) {
+                    out.measures.push_back(measures[a] + (measures[b] - measures[a]) * f);
+                }
             }
         }
         // Each part's own last point closes it (exactly, whatever the path).
         out.lons.push_back(lons[end - 1]);
         out.lats.push_back(lats[end - 1]);
         out.heights.push_back(height_at(end - 1));
+        if (measured) {
+            out.measures.push_back(measures[end - 1]);
+        }
     }
     return out;
 }
@@ -226,7 +259,7 @@ Densified densify(std::span<const double> lons, std::span<const double> lats,
 LineSet::LineSet(gc::SetId id, std::span<const double> lons, std::span<const double> lats,
                  std::span<const std::int64_t> starts, const LineStyle& style_,
                  std::span<const double> heights, double densify_step, const std::string& path_,
-                 const HeightBase& base)
+                 const HeightBase& base, std::span<const double> measures)
     : ChunkedSet(std::move(id)), style(style_), path(path_) {
     const std::size_t n = lons.size();
     std::vector<double> all(n);
@@ -240,7 +273,7 @@ LineSet::LineSet(gc::SetId id, std::span<const double> lons, std::span<const dou
     ground = path != "straight" && zero && !base;
     height = n ? *std::min_element(all.begin(), all.end()) : 0.0;
     double highest = n ? *std::max_element(all.begin(), all.end()) : 0.0;
-    build(lons, lats, starts, all, densify_step, base, height, highest);
+    build(lons, lats, starts, all, measures, densify_step, base, height, highest);
     low = height - sag;
     high = highest + lift;
     finish();
@@ -248,9 +281,10 @@ LineSet::LineSet(gc::SetId id, std::span<const double> lons, std::span<const dou
 
 void LineSet::build(std::span<const double> lons_in, std::span<const double> lats_in,
                     std::span<const std::int64_t> starts_in, std::span<const double> heights_in,
-                    double densify_step, const HeightBase& base, double& lowest,
-                    double& highest) {
-    Densified d = densify_path(lons_in, lats_in, heights_in, starts_in, densify_step, path);
+                    std::span<const double> measures_in, double densify_step,
+                    const HeightBase& base, double& lowest, double& highest) {
+    Densified d =
+        densify_path(lons_in, lats_in, heights_in, starts_in, densify_step, path, measures_in);
     if (base && !d.heights.empty()) {
         // The heights as they count, at every densified point
         base(d.lons, d.lats, d.heights);
@@ -297,6 +331,7 @@ void LineSet::build(std::span<const double> lons_in, std::span<const double> lat
         points[i] = gm::geodetic_to_ecef_scalar(d.lons[i], d.lats[i], d.heights[i] + lift_of[i]);
     }
     point_starts = d.starts;
+    point_measures = std::move(d.measures);
     std::vector<Vec3> a(first.size());
     std::vector<Vec3> b(first.size());
     std::vector<double> length(first.size());
@@ -340,16 +375,19 @@ void LineSet::build(std::span<const double> lons_in, std::span<const double> lat
         first_lats[k] = d.lats[first[k]];
     }
     for (const auto& index : gc::cell_groups(first_lons, first_lats, CHUNK_SEGMENTS)) {
-        add_chunk(index, a, b, dist_a, dist_b);
+        add_chunk(index, a, b, dist_a, dist_b, first);
     }
     segment_count = first.size();
 }
 
 void LineSet::add_chunk(const std::vector<std::size_t>& index, const std::vector<Vec3>& a,
                         const std::vector<Vec3>& b, const std::vector<double>& dist_a,
-                        const std::vector<double>& dist_b) {
+                        const std::vector<double>& dist_b, const std::vector<std::size_t>& first) {
     const std::size_t rows = index.size() + 2;
     const int width = gd::LINE_INSTANCE_FLOATS;
+    const auto measure_at = [&](std::size_t i) {
+        return point_measures.empty() ? 0.0 : point_measures[i];
+    };
     std::vector<float> instances(rows * width, static_cast<float>(BLANK));
     std::vector<Vec3> pa;
     std::vector<Vec3> pb;
@@ -369,6 +407,23 @@ void LineSet::add_chunk(const std::vector<std::size_t>& index, const std::vector
         }
         row[12] = static_cast<float>(dist_a[index[r]]);
         row[13] = static_cast<float>(dist_b[index[r]]);
+        const std::size_t i = first[index[r]];
+        const std::array<float, 2> ma = gc::split_value(measure_at(i));
+        const std::array<float, 2> mb = gc::split_value(measure_at(i + 1));
+        row[14] = ma[0];
+        row[15] = ma[1];
+        row[16] = mb[0];
+        row[17] = mb[1];
+    }
+    if (!point_measures.empty()) {
+        // Rising along each line: a segment's first and last measures bound the chunk's
+        std::array<double, 2> bounds = {point_measures[first[index.front()]],
+                                        point_measures[first[index.front()] + 1]};
+        for (std::size_t i : index) {
+            bounds[0] = std::min(bounds[0], point_measures[first[i]]);
+            bounds[1] = std::max(bounds[1], point_measures[first[i] + 1]);
+        }
+        chunk_measures.push_back(bounds);
     }
     std::vector<Vec3> ends = pa;
     ends.insert(ends.end(), pb.begin(), pb.end());
@@ -402,9 +457,29 @@ const globe_drape::GroundLines& LineSet::ground_lines() const {
             }
         }
         ground_lines_ = std::make_shared<const globe_drape::GroundLines>(
-            globe_drape::ground_lines(lons, lats, first, dist_a, dist_b));
+            globe_drape::ground_lines(lons, lats, first, dist_a, dist_b, point_measures));
     }
     return *ground_lines_;
+}
+
+void put_range(gd::Row& row, const LineSet& set) {
+    if (!set.range || set.chunk_measures.empty()) {
+        return;
+    }
+    double lowest = set.chunk_measures[0][0];
+    double highest = set.chunk_measures[0][1];
+    for (const std::array<double, 2>& m : set.chunk_measures) {
+        lowest = std::min(lowest, m[0]);
+        highest = std::max(highest, m[1]);
+    }
+    const gc::MeasureRange range = gc::bounded(*set.range, lowest, highest);
+    const std::array<float, 2> from = gc::split_value(range.from);
+    const std::array<float, 2> to = gc::split_value(range.to);
+    row[58] = 1.0;
+    row[60] = from[0];
+    row[61] = from[1];
+    row[62] = to[0];
+    row[63] = to[1];
 }
 
 // ----------------------------------------------------------------- the graticule
@@ -524,6 +599,7 @@ void LineSets::build_draws(gd::RenderDevice& device, const globe_camera::GlobeCa
         if (line_set->motion) {
             gc::put_motion(placed, camera.view_rotation(), eye, *line_set->motion);
         }
+        put_range(placed, *line_set);
         std::vector<gd::Row> block(c.index.size(), placed);
         for (std::size_t k = 0; k < c.index.size(); ++k) {
             gd::Row& row = block[k];
@@ -573,6 +649,9 @@ void LineSets::build_drape_draws(gd::RenderDevice& device,
     const gd::Row common = common_row(camera, eye, near_plane);
     const std::size_t n = surface.drawn.size();
     for (LineSet* line_set : chosen) {
+        if (line_set->range && !(line_set->range->from < line_set->range->to)) {
+            continue; // nothing of it is drawn
+        }
         const globe_drape::GroundLines& ground = line_set->ground_lines();
         if (ground.size() == 0) {
             continue;
@@ -611,6 +690,7 @@ void LineSets::build_drape_draws(gd::RenderDevice& device,
             last_item_count += drape->count;
             // Dashes: metres to pixels at the tile's nearest distance
             gd::Row row = common;
+            put_range(row, *line_set);
             for (int j = 0; j < 4; ++j) {
                 row[32 + j] = style.colour[j];
             }

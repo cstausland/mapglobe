@@ -252,8 +252,8 @@ bool RhiRenderDevice::attach(QRhi* rhi, QRhiRenderPassDescriptor* render_pass, i
                             {LINE_STRIDE, QRhiVertexInputBinding::PerInstance},
                             {LINE_STRIDE, QRhiVertexInputBinding::PerInstance},
                             {LINE_STRIDE, QRhiVertexInputBinding::PerInstance}});
-        // The corner; this segment's start and end (high and low parts) and distances; the
-        // start and end of the segments before and after (line.vert).
+        // The corner; this segment's start and end (high and low parts), distances and
+        // measures; the start and end of the segments before and after (line.vert).
         std::vector<QRhiVertexInputAttribute> attributes = {
             {0, 0, QRhiVertexInputAttribute::Float2, 0}};
         for (int k = 0; k < 4; ++k) {
@@ -261,6 +261,7 @@ bool RhiRenderDevice::attach(QRhi* rhi, QRhiRenderPassDescriptor* render_pass, i
                 {1, 1 + k, QRhiVertexInputAttribute::Float3, static_cast<quint32>(12 * k)});
         }
         attributes.push_back({1, 5, QRhiVertexInputAttribute::Float2, 48});
+        attributes.push_back({1, 14, QRhiVertexInputAttribute::Float4, 56});
         for (const auto& [binding, first] : {std::pair{2, 6}, std::pair{3, 10}}) {
             for (int k = 0; k < 4; ++k) {
                 attributes.push_back({binding, first + k, QRhiVertexInputAttribute::Float3,
@@ -381,7 +382,8 @@ bool RhiRenderDevice::attach(QRhi* rhi, QRhiRenderPassDescriptor* render_pass, i
         layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
                               {0, 1, QRhiVertexInputAttribute::Float3, 12},
                               {0, 2, QRhiVertexInputAttribute::Float3, 24},
-                              {0, 3, QRhiVertexInputAttribute::UNormByte4, 36}});
+                              {0, 3, QRhiVertexInputAttribute::UNormByte4, 36},
+                              {0, 4, QRhiVertexInputAttribute::Float, 40}});
         pipeline->setVertexInputLayout(layout);
         pipeline->setShaderResourceBindings(mesh_srb_);
         pipeline->setCullMode(QRhiGraphicsPipeline::None);
@@ -552,8 +554,8 @@ bool RhiRenderDevice::make_shadow_pipelines(QRhiRenderPassDescriptor* render_pas
     // Depth only: the surface's and the meshes' vertices as their pipelines place them, from
     // the sun; both sides; pushed away a little where they slope, against shadow acne.
     for (const bool mesh : {false, true}) {
-        QRhiGraphicsPipeline* pipeline =
-            make_pipeline(mesh ? "mesh" : "surface", render_pass, 1, "shadow");
+        QRhiGraphicsPipeline* pipeline = make_pipeline(mesh ? "mesh" : "surface", render_pass, 1,
+                                                       mesh ? "mesh_shadow" : "shadow");
         if (!pipeline) {
             return false;
         }
@@ -563,7 +565,8 @@ bool RhiRenderDevice::make_shadow_pipelines(QRhiRenderPassDescriptor* render_pas
             layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
                                   {0, 1, QRhiVertexInputAttribute::Float3, 12},
                                   {0, 2, QRhiVertexInputAttribute::Float3, 24},
-                                  {0, 3, QRhiVertexInputAttribute::UNormByte4, 36}});
+                                  {0, 3, QRhiVertexInputAttribute::UNormByte4, 36},
+                                  {0, 4, QRhiVertexInputAttribute::Float, 40}});
         } else {
             layout.setBindings({{gd::SURFACE_VERTEX_FLOATS * 4}});
             layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},

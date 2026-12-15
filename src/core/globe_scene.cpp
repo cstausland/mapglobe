@@ -357,6 +357,42 @@ void GlobeScene::set_object_poses(std::span<const std::string> object_ids,
     }
 }
 
+void GlobeScene::set_object_range(const std::string& object_id, double from, double to) {
+    const std::string ids[1] = {object_id};
+    const double froms[1] = {from};
+    const double tos[1] = {to};
+    set_object_ranges(ids, froms, tos);
+}
+
+void GlobeScene::set_object_ranges(std::span<const std::string> object_ids,
+                                   std::span<const double> froms, std::span<const double> tos) {
+    if (object_ids.size() != froms.size() || object_ids.size() != tos.size()) {
+        throw std::invalid_argument("set_object_ranges needs one range for each object");
+    }
+    std::vector<SceneObject*> due;
+    due.reserve(object_ids.size());
+    for (std::size_t i = 0; i < object_ids.size(); ++i) {
+        const auto it = objects.find(object_ids[i]);
+        if (it == objects.end()) {
+            throw std::invalid_argument("there is no object " + object_ids[i]);
+        }
+        go::set_range(it->second.item, froms[i], tos[i], true);
+        due.push_back(&it->second);
+    }
+    for (std::size_t i = 0; i < due.size(); ++i) {
+        go::set_range(due[i]->item, froms[i], tos[i]);
+        const gc::MeasureRange range = {froms[i], tos[i]};
+        for (auto& [kind, part] : due[i]->parts) {
+            if (!part->chunk_measures.empty()) {
+                part->range = range;
+            }
+        }
+    }
+    if (!due.empty()) {
+        host.request_redraw();
+    }
+}
+
 void GlobeScene::move_object(const std::string& object_id, SceneObject& entry, go::Item item) {
     if (!entry.built || go::heights_all_zero(item) != go::heights_all_zero(entry.item)) {
         add_object(item, object_id); // on the ground now, or no longer: made again

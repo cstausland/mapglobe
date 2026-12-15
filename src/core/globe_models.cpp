@@ -1255,6 +1255,7 @@ std::vector<globe_shadows::Caster> ModelSets::shadow_casters() const {
                      group.centre,
                      group.radius,
                      {},
+                     std::nullopt,
                      std::nullopt});
             }
         }

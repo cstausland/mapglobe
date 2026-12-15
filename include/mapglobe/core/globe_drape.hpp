@@ -48,7 +48,8 @@ std::vector<std::pair<std::size_t, double>> groups_in(std::span<const Box> boxes
 
 /// A line set on the ground, ready to be draped: its segments in line order, each from
 /// (lon_a, lat_a) to (lon_b, lat_b) (lon_b unwrapped from lon_a), with the metres along
-/// its part at both ends; joined: it goes on from the segment before.
+/// its part at both ends, and its measures there (empty: none); joined: it goes on from
+/// the segment before.
 struct GroundLines {
     std::vector<double> lon_a;
     std::vector<double> lat_a;
@@ -56,6 +57,8 @@ struct GroundLines {
     std::vector<double> lat_b;
     std::vector<double> dist_a;
     std::vector<double> dist_b;
+    std::vector<double> measure_a;
+    std::vector<double> measure_b;
     std::vector<std::uint8_t> joined;
     std::vector<std::vector<std::uint32_t>> groups; // segment numbers, ascending
     std::vector<Box> boxes;                         // of each group
@@ -64,9 +67,10 @@ struct GroundLines {
 };
 
 /// Segments from point indices: segment k runs from point first[k] to first[k] + 1.
+/// measures: one per point, or none.
 GroundLines ground_lines(std::span<const double> lons, std::span<const double> lats,
                          std::span<const std::size_t> first, std::span<const double> dist_a,
-                         std::span<const double> dist_b);
+                         std::span<const double> dist_b, std::span<const double> measures = {});
 
 struct DrapedLines {
     /// Line instance rows (LINE_INSTANCE_FLOATS each): a blank row, the pieces and the

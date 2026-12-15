@@ -8,17 +8,23 @@
 // A part moved as a whole after it was built (an object given a new pose) keeps its
 // vertices: its row's view is turned and its eye taken back by the motion, so `relative`
 // and the normals are in the frame it was built in, and `turn` brings them to ECEF.
+//
+// A measured part (the wall under a track) draws only where its measures lie in the
+// draw's range: v_cut, the measure's distance inside both ends of it, is below 0 where
+// the fragment stages (mesh.frag, mesh_shadow.frag) leave a fragment out.
 
 layout(location = 0) in vec3 position_high;
 layout(location = 1) in vec3 position_low;
 layout(location = 2) in vec3 normal;            // ECEF
 layout(location = 3) in vec4 color;             // RGBA, 0..1
+layout(location = 4) in float measure;          // from the part's measure origin
 
 layout(location = 0) out vec4 v_color;
 layout(location = 1) out vec3 v_normal;
 layout(location = 2) out float v_w;             // the view depth (the slice's cut)
 layout(location = 3) out vec3 v_up;             // up at the vertex (day and night)
 layout(location = 4) out vec3 v_view;           // from the eye to the vertex, ECEF (lit look)
+layout(location = 5) out vec2 v_cut;            // the measure less from, to less the measure
 
 layout(std140, binding = 0) uniform Frame {
     vec4 viewport;        // width, height (device pixels), pixel ratio, seconds since the start
@@ -46,6 +52,7 @@ layout(std140, binding = 1) uniform Draw {
     vec4 eye_high;        // the eye, ECEF, split like the points
     vec4 eye_low;
     vec4 turn;            // a moved part's turn, a quaternion (x, y, z, w); 0: not turned
+    vec4 cut;             // the measures drawn, from and to (from the origin); z: cut (0/1)
 } draw;
 
 // A vector turned by the quaternion (unchanged, to the bit, by a turn of 0).
@@ -70,4 +77,5 @@ void main()
     vec3 from_eye = turned(relative);
     v_up = normalize(frame.eye_high.xyz + from_eye);
     v_view = from_eye;
+    v_cut = draw.cut.z > 0.5 ? vec2(measure - draw.cut.x, draw.cut.y - measure) : vec2(1.0);
 }

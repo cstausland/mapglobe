@@ -34,6 +34,7 @@ layout(std140, binding = 1) uniform Draw {
     vec4 eye_high;
     vec4 eye_low;
     vec4 pattern;         // a second dash and gap after the first (dash-dot), 0 = none
+    vec4 range;           // the measures drawn (line.vert)
 } draw;
 
 void main()

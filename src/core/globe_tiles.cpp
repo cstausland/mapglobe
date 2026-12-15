@@ -2220,6 +2220,7 @@ std::vector<globe_shadows::Caster> SurfaceTiles::shadow_casters() const {
                        {tile->cx, tile->cy, tile->cz},
                        tile->radius + tile->skirt,
                        *tile->centre,
+                       std::nullopt,
                        std::nullopt});
     }
     return out;

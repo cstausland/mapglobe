@@ -511,6 +511,33 @@ void validate(const Item& item) {
             throw std::invalid_argument(
                 "top_altitude makes a prism: the shape must be closed, or a corridor");
         }
+        if (!shape->measures.empty()) {
+            if (shape->closed || corridor) {
+                throw std::invalid_argument(
+                    "measures are for open lines: not a closed shape or a corridor");
+            }
+            std::size_t count = 0;
+            for (const Ring& ring : shape->rings) {
+                count += ring.size();
+            }
+            if (shape->measures.size() != count) {
+                throw std::invalid_argument("measures need one value for each point");
+            }
+            std::size_t at = 0;
+            for (const Ring& ring : shape->rings) {
+                for (std::size_t i = 0; i < ring.size(); ++i, ++at) {
+                    const double m = shape->measures[at];
+                    if (!(std::abs(m) <= MAX_MEASURE) || (i > 0 && m < shape->measures[at - 1])) {
+                        throw std::invalid_argument(
+                            "measures must be numbers (at most 1e30 in size), rising along "
+                            "each line");
+                    }
+                }
+            }
+        }
+        if (std::isnan(shape->shown[0]) || std::isnan(shape->shown[1])) {
+            throw std::invalid_argument("shown must be two numbers, from and to");
+        }
         if (!shape->top_altitude_mode.empty() &&
             !one_of(shape->top_altitude_mode, ALTITUDE_MODES)) {
             throw std::invalid_argument("top_altitude_mode must be empty or one of " +
@@ -726,6 +753,7 @@ std::shared_ptr<gmesh::MeshPart> wall_under(const gl::LineSet& line_set, const g
                                             gc::SetId id, double floor) {
     std::vector<Vec3> points = line_set.points;
     std::vector<std::int64_t> starts = line_set.point_starts;
+    std::vector<double> measures = line_set.point_measures;
     if (points.size() < 2) {
         return nullptr;
     }
@@ -733,6 +761,7 @@ std::shared_ptr<gmesh::MeshPart> wall_under(const gl::LineSet& line_set, const g
         // A chord in space: the wall follows the ground under it in small pieces.
         const std::vector<double> t = globe_tiles::linspace(0.0, 1.0, STRAIGHT_WALL_PIECES + 1);
         std::vector<Vec3> pieces;
+        std::vector<double> piece_measures;
         std::vector<std::int64_t> new_starts;
         for (std::size_t p = 0; p < starts.size(); ++p) {
             const auto start = static_cast<std::size_t>(starts[p]);
@@ -742,13 +771,21 @@ std::shared_ptr<gmesh::MeshPart> wall_under(const gl::LineSet& line_set, const g
             for (std::size_t i = start; i + 1 < end; ++i) {
                 const Vec3 step = points[i + 1] - points[i];
                 for (int j = 0; j < STRAIGHT_WALL_PIECES; ++j) {
-                    pieces.push_back(points[i] + step * t[static_cast<std::size_t>(j)]);
+                    const double f = t[static_cast<std::size_t>(j)];
+                    pieces.push_back(points[i] + step * f);
+                    if (!measures.empty()) {
+                        piece_measures.push_back(measures[i] + (measures[i + 1] - measures[i]) * f);
+                    }
                 }
             }
             pieces.push_back(points[end - 1]);
+            if (!measures.empty()) {
+                piece_measures.push_back(measures[end - 1]);
+            }
         }
         points = std::move(pieces);
         starts = std::move(new_starts);
+        measures = std::move(piece_measures);
     }
     std::vector<double> lons;
     std::vector<double> lats;
@@ -763,8 +800,15 @@ std::shared_ptr<gmesh::MeshPart> wall_under(const gl::LineSet& line_set, const g
     const gmesh::Mesh mesh = gmesh::wall_mesh(points, ground, starts);
     heights.resize(2 * heights.size(), floor);
     const gd::Rgba colours[1] = {colour};
-    return std::make_shared<gmesh::MeshPart>(std::move(id), mesh.points, mesh.triangles, colours,
-                                             heights, false, true);
+    // A measured line's: each point's measure at its top and its foot
+    const std::size_t count = measures.size();
+    measures.resize(2 * count);
+    std::copy_n(measures.begin(), count, measures.begin() + static_cast<std::ptrdiff_t>(count));
+    auto wall =
+        std::make_shared<gmesh::MeshPart>(std::move(id), mesh.points, mesh.triangles, colours,
+                                          heights, false, true, std::span<const Vec3>{}, measures);
+    wall->range = line_set.range;
+    return wall;
 }
 
 std::vector<Part> shape_fill(const ShapeItem& item, const std::string& object_id, RingArrays r,
@@ -858,6 +902,19 @@ bool reaches_floor(const Item& item) {
     return false;
 }
 
+void set_range(Item& item, double from, double to, bool check) {
+    auto* shape = std::get_if<ShapeItem>(&item);
+    if (shape == nullptr || shape->measures.empty()) {
+        throw std::invalid_argument("only a shape with measures has a range shown");
+    }
+    if (std::isnan(from) || std::isnan(to)) {
+        throw std::invalid_argument("shown must be two numbers, from and to");
+    }
+    if (!check) {
+        shape->shown = {from, to};
+    }
+}
+
 Item scaled(const Item& item, double factor) {
     Item out = item;
     const auto scale = [factor](std::vector<GeoPoint>& points) {
@@ -927,7 +984,10 @@ std::vector<Part> build_parts(const Item& given, const std::string& object_id, d
                                      shape->gap2};
         auto line_set = std::make_shared<gl::LineSet>(
             part_id(object_id, "line"), r.lons, r.lats, r.starts, style, r.alts,
-            line_step(mode, base, r), shape->interpolation, base);
+            line_step(mode, base, r), shape->interpolation, base, shape->measures);
+        if (!shape->measures.empty()) {
+            line_set->range = gc::MeasureRange{shape->shown[0], shape->shown[1]};
+        }
         const bool outline = !shape->colour.empty() && shape->width > 0.0;
         if (shape->closed && !shape->fill_colour.empty() && !r.lons.empty()) {
             for (Part& p : shape_fill(*shape, object_id, r, floor, store)) {

@@ -244,4 +244,8 @@ With `full`, a summary also has:
     - line instances: 14;
     - point instances: 6;
     - mesh vertices: 9 floats, then the 4 colour bytes.
+
+    Line instances and mesh vertices have grown since the cases were recorded (by the
+    measures of a measured line and its wall). A summary leaves out what they have
+    beyond the layouts above, and its `bytes` counts them in those layouts.
 - `textures`: `[width, height]` each.

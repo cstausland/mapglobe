@@ -381,6 +381,19 @@ class GlobeWidget(QWidget):
         refused."""
         self.globe.set_object_poses(list(object_ids), lons, lats, alts, headings, pitches, rolls)
 
+    def set_object_range(self, object_id, start, end):
+        """Show a ShapeItem with measures from the measure `start` to `end` (either may be
+        infinite): its line, and its wall, are cut there, between points too, without
+        building it again: cheap enough for a track drawn up to the moment shown at each
+        tick of a playback. ValueError for an unknown id, an object without measures, or a
+        value that is not a number."""
+        self.globe.set_object_range(object_id, start, end)
+
+    def set_object_ranges(self, object_ids, starts, ends):
+        """set_object_range for many objects in one call: a list of ids and arrays (NumPy or
+        lists) of one value for each. None changes if one is refused."""
+        self.globe.set_object_ranges(list(object_ids), starts, ends)
+
     def object_ids(self):
         return self.globe.object_ids()
 

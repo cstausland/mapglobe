@@ -405,6 +405,43 @@ class CppWidgetTest(WidgetChecks, unittest.TestCase):
             with self.assertRaises(ValueError):
                 refused()
 
+    def test_measures(self):
+        impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
+        import numpy
+        # A track through the centre, there at 100 s
+        track = impl.ShapeItem([[[lon - 1.0, lat], [lon, lat], [lon + 1.0, lat]]],
+                               colour="#ff0000", width=8.0,
+                               measures=numpy.array([0.0, 100.0, 200.0]))
+        self.assertEqual(list(track.measures), [0.0, 100.0, 200.0])
+        self.assertEqual(track.shown, (-math.inf, math.inf))
+        self.globe.add_object(track, "track")
+        image = self.settle()
+        self.assertEqual(image.pixelColor(image.width() // 2, image.height() // 2).name(),
+                         "#ff0000")
+        self.assertEqual(self.globe.object_at(*CENTRE)[0], "track")
+        # Cut after the centre: neither drawn nor picked there
+        self.globe.set_object_range("track", 120.0, 200.0)
+        image = self.settle()
+        self.assertNotEqual(image.pixelColor(image.width() // 2, image.height() // 2).name(),
+                            "#ff0000")
+        self.assertEqual(self.globe.object_at(*CENTRE), ("", -1))
+        # Many in one call, from arrays; open ends
+        self.globe.set_object_ranges(["track"], numpy.array([-math.inf]), [150.0])
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE)[0], "track")
+        self.globe.add_object(impl.ShapeItem([[[lon, lat + 1.0], [lon + 1.0, lat + 1.0]]]), "line")
+        for refused in (lambda: impl.ShapeItem([[[lon, lat], [lon + 1.0, lat]]], measures=[1.0]),
+                        lambda: impl.ShapeItem([[[lon, lat], [lon + 1.0, lat]]],
+                                               measures=[2.0, 1.0]),
+                        lambda: impl.ShapeItem([[[lon, lat], [lon + 1.0, lat], [lon, lat + 1]]],
+                                               closed=True, measures=[1.0, 2.0, 3.0]),
+                        lambda: self.globe.set_object_range("nobody", 0.0, 1.0),
+                        lambda: self.globe.set_object_range("line", 0.0, 1.0),
+                        lambda: self.globe.set_object_range("track", math.nan, 1.0),
+                        lambda: self.globe.set_object_ranges(["track"], [0.0, 1.0], [2.0])):
+            with self.assertRaises(ValueError):
+                refused()
+
     def test_images_and_grids(self):
         impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
         with tempfile.TemporaryDirectory() as folder:

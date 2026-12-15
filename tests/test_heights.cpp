@@ -2125,7 +2125,7 @@ TEST_CASE("on terrain: points on the surface drawn, lines and fills draped on it
                         continue; // a blank row or a seam
                     }
                     const std::span<const float> row(rows.data() + r, gd::LINE_INSTANCE_FLOATS);
-                    for (const Vec3& p : high_low_points(row, 6)) {
+                    for (const Vec3& p : high_low_points(row.first(12), 6)) { // start, end
                         CHECK(on_grid(*tile.grid, p));
                         ++line_pieces;
                     }
@@ -2717,7 +2717,7 @@ TEST_CASE("on terrain: the ground under the cursor, the camera above it, picking
                      r += gd::LINE_INSTANCE_FLOATS) {
                     if (std::abs(drape.rows[r]) < 1e29f) {
                         const std::span<const float> row(drape.rows.data() + r, gd::LINE_INSTANCE_FLOATS);
-                        const std::vector<Vec3> ends = high_low_points(row, 6);
+                        const std::vector<Vec3> ends = high_low_points(row.first(12), 6);
                         const Vec3 middle = (ends[0] + ends[1]) * 0.5;
                         if (std::abs(gm::point_to_geodetic(middle).lon + 117.0) < 0.5) {
                             on_track = middle;

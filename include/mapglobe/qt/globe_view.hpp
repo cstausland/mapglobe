@@ -277,6 +277,12 @@ public:
     /// Many at once, poses[i] for object_ids[i]; none moves if one is refused.
     void set_object_poses(std::span<const std::string> object_ids,
                           std::span<const globe_objects::Pose> poses);
+    /// Show a measured shape's measures from `from` to `to`, without building it again
+    /// (GlobeScene::set_object_range). Throws std::invalid_argument as it does.
+    void set_object_range(const std::string& object_id, double from, double to);
+    /// Many at once, froms[i] to tos[i] for object_ids[i]; none changes if one is refused.
+    void set_object_ranges(std::span<const std::string> object_ids, std::span<const double> froms,
+                           std::span<const double> tos);
     std::vector<std::string> object_ids() const;
     /// The object under a point (logical pixels), as last drawn: (id, point number or -1).
     std::pair<std::string, long long> object_at(double x, double y) const;

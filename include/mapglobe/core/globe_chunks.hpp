@@ -12,6 +12,7 @@
 #include <mapglobe/core/globe_tiles.hpp>
 #include <mapglobe/core/vec.hpp>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -35,6 +36,8 @@ struct HighLow {
 /// float64 points -> float32 high and low parts: high + low is the point to well under a
 /// millimetre on the Earth.
 HighLow split_high_low(std::span<const Vec3> points);
+/// One float64 value -> its float32 high and low parts.
+std::array<float, 2> split_value(double value);
 
 /// The pull towards the eye that keeps a draw at most `farthest` away in front of what
 /// lies in its own place, in a slice whose projection starts at near_plane: FITTED_STEPS
@@ -80,6 +83,17 @@ struct SetId {
     }
 };
 
+/// The measures a measured set draws: from `from` to `to` (globe_objects::ShapeItem's
+/// `shown`). A part of the set whose measures lie outside is cut away.
+struct MeasureRange {
+    double from = 0.0;
+    double to = 0.0;
+};
+/// A measure range brought within lowest..highest (the set's measures) and a little beyond,
+/// so that it is finite and the same where it reaches past them: an open end
+/// (an infinity) draws as one at the first or last measure.
+MeasureRange bounded(const MeasureRange& range, double lowest, double highest);
+
 /// A set whose items are in chunks. Subclasses fill `chunks` and then call finish().
 ///
 /// A set can be moved as a whole after it is built (set_motion: an object given a new
@@ -105,6 +119,15 @@ public:
     std::vector<double> radii;
     std::vector<Vec3> horizons; // NaN: no horizon point
     std::optional<Motion> motion; // set_motion's
+    /// A measured set (a track): each chunk's lowest and highest measure; empty for a set
+    /// without measures.
+    std::vector<std::array<double, 2>> chunk_measures;
+    /// A measured set's part that is drawn and picked; none: all of it.
+    std::optional<MeasureRange> range;
+
+    /// Whether some of a chunk is drawn: always without a range; else whether its measures
+    /// reach into the range (an empty range, from at or after to, draws nothing).
+    bool in_range(std::size_t chunk) const;
 
     /// The chunks' bounding spheres and horizon points as arrays, for culling. A set built
     /// again is where it was built: its motion is dropped.
@@ -161,7 +184,8 @@ public:
     /// The highest point of the shown sets above the ellipsoid (ground sets count as
     /// ground).
     double max_height() const;
-    /// Keep the chunks of the shown sets that are in the view and not behind the Earth.
+    /// Keep the chunks of the shown sets that are in the view, not behind the Earth and in
+    /// their set's measure range.
     void cull(const globe_tiles::SelectionContext& ctx);
     /// A lower bound of each chunk's distance from the eye.
     std::vector<double> chunk_distances(const ChunkedSet& set,

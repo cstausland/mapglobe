@@ -330,6 +330,16 @@ public:
     /// is refused.
     void set_object_poses(std::span<const std::string> object_ids,
                           std::span<const globe_objects::Pose> poses);
+    /// Show a measured shape's measures from `from` to `to` (globe_objects::ShapeItem's
+    /// measures and shown; either may be infinite): its line and wall are cut there as they
+    /// are drawn, without building anything again. Its item takes the range. Throws
+    /// std::invalid_argument for an unknown id, an object without measures, or a range that
+    /// is not two numbers.
+    void set_object_range(const std::string& object_id, double from, double to);
+    /// Many objects, froms[i] to tos[i] for object_ids[i]. All are checked first: none
+    /// changes if one is refused.
+    void set_object_ranges(std::span<const std::string> object_ids, std::span<const double> froms,
+                           std::span<const double> tos);
     std::vector<std::string> object_ids() const;
     void remove_parts(SceneObject& entry);
 

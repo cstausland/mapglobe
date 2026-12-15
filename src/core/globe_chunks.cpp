@@ -29,6 +29,11 @@ HighLow split_high_low(std::span<const Vec3> points) {
     return out;
 }
 
+std::array<float, 2> split_value(double value) {
+    const float high = static_cast<float>(value);
+    return {high, static_cast<float>(value - static_cast<double>(high))};
+}
+
 double fitted_pull(double farthest, double near_plane) {
     if (!(near_plane > 0.0) || !(farthest > 0.0)) {
         return DEPTH_PULL;
@@ -94,6 +99,20 @@ Chunk::Chunk(std::span<const Vec3> points, std::vector<float> instances_, int co
 ChunkedSet::ChunkedSet(SetId id) : set_id(std::move(id)) {
     static std::atomic<std::uint64_t> serials{0};
     serial = ++serials;
+}
+
+MeasureRange bounded(const MeasureRange& range, double lowest, double highest) {
+    const double below = lowest - std::max(1.0, std::abs(lowest));
+    const double above = highest + std::max(1.0, std::abs(highest));
+    return {std::clamp(range.from, below, above), std::clamp(range.to, below, above)};
+}
+
+bool ChunkedSet::in_range(std::size_t chunk) const {
+    if (!range || chunk >= chunk_measures.size()) {
+        return true;
+    }
+    const std::array<double, 2>& m = chunk_measures[chunk];
+    return range->from < range->to && m[1] > range->from && m[0] < range->to;
 }
 
 void ChunkedSet::finish() {
@@ -238,7 +257,7 @@ void ChunkedSets::cull(const globe_tiles::SelectionContext& ctx) {
         const std::vector<bool> visible = ctx.visible_spheres(s->centres, s->radii, s->horizons);
         std::vector<std::size_t> index;
         for (std::size_t i = 0; i < visible.size(); ++i) {
-            if (visible[i]) {
+            if (visible[i] && s->in_range(i)) {
                 index.push_back(i);
             }
         }

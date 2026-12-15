@@ -35,6 +35,16 @@ void put_turn(gd::Row& row, const Mat3& view, Vec3 eye, const Motion& motion) {
     row[59] = q.w;
 }
 
+/// A measured part's cut, as its row has it (60..62), for the shadow pass.
+std::optional<std::array<double, 3>> cut_of(const MeshPart& part) {
+    if (!part.range || part.chunk_measures.empty()) {
+        return std::nullopt;
+    }
+    gd::Row row{};
+    put_cut(row, part);
+    return std::array<double, 3>{row[60], row[61], row[62]};
+}
+
 } // namespace
 
 std::vector<Vec3> vertex_normals(std::span<const Vec3> points,
@@ -108,7 +118,8 @@ Mesh wall_mesh(std::span<const Vec3> tops, std::span<const Vec3> bottoms,
 }
 
 MeshChunk::MeshChunk(std::span<const Vec3> points, std::span<const Vec3> normals,
-                     std::span<const Rgba8> colours, std::span<const Triangle> triangles)
+                     std::span<const Rgba8> colours, std::span<const Triangle> triangles,
+                     std::span<const float> measures)
     : gc::Chunk(points, {}, 0) {
     const gc::HighLow hl = gc::split_high_low(points);
     vertices.resize(points.size() * gd::MESH_VERTEX_BYTES);
@@ -122,6 +133,8 @@ MeshChunk::MeshChunk(std::span<const Vec3> points, std::span<const Vec3> normals
         std::uint8_t* at = vertices.data() + i * gd::MESH_VERTEX_BYTES;
         std::memcpy(at, floats, sizeof floats);
         std::memcpy(at + sizeof floats, colours[i].data(), 4);
+        const float measure = measures.empty() ? 0.0f : measures[i];
+        std::memcpy(at + sizeof floats + 4, &measure, 4);
     }
     indices.reserve(triangles.size() * 3);
     for (const Triangle& t : triangles) {
@@ -143,9 +156,18 @@ std::vector<Vec3> MeshChunk::positions() const {
     return out;
 }
 
+std::vector<float> MeshChunk::measures() const {
+    const std::size_t n = vertices.size() / gd::MESH_VERTEX_BYTES;
+    std::vector<float> out(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        std::memcpy(&out[i], vertices.data() + i * gd::MESH_VERTEX_BYTES + 40, 4);
+    }
+    return out;
+}
+
 MeshPart::MeshPart(gc::SetId id, std::span<const Vec3> points, std::span<const Triangle> triangles,
                    std::span<const gd::Rgba> colours, std::span<const double> heights, bool ground_,
-                   bool lit_, std::span<const Vec3> normals)
+                   bool lit_, std::span<const Vec3> normals, std::span<const double> measures)
     : gc::ChunkedSet(std::move(id)), lit(lit_), triangle_count(triangles.size()) {
     ground = ground_;
     if (!points.empty() && !triangles.empty()) {
@@ -160,7 +182,16 @@ MeshPart::MeshPart(gc::SetId id, std::span<const Vec3> points, std::span<const T
         translucent = ground || std::any_of(rgba.begin(), rgba.end(),
                                             [](const Rgba8& c) { return c[3] < 255; });
         fill_colour = rgba[0];
-        chunks.push_back(std::make_unique<MeshChunk>(points, normals, rgba, triangles));
+        std::vector<float> relative;
+        if (!measures.empty()) {
+            const auto [lowest, highest] = std::minmax_element(measures.begin(), measures.end());
+            measure_origin = 0.5 * (*lowest + *highest);
+            for (const double m : measures) {
+                relative.push_back(static_cast<float>(m - measure_origin));
+            }
+            chunk_measures.push_back({*lowest, *highest});
+        }
+        chunks.push_back(std::make_unique<MeshChunk>(points, normals, rgba, triangles, relative));
     } else {
         translucent = false;
     }
@@ -193,6 +224,17 @@ const globe_drape::GroundFill& MeshPart::ground_fill() const {
             globe_drape::ground_fill(points, triangles));
     }
     return *ground_fill_;
+}
+
+void put_cut(gd::Row& row, const MeshPart& part) {
+    if (!part.range || part.chunk_measures.empty()) {
+        return;
+    }
+    const gc::MeasureRange range =
+        gc::bounded(*part.range, part.chunk_measures[0][0], part.chunk_measures[0][1]);
+    row[60] = range.from - part.measure_origin;
+    row[61] = range.to - part.measure_origin;
+    row[62] = 1.0;
 }
 
 void MeshSets::build_draws(gd::RenderDevice& device, const globe_camera::GlobeCamera& camera,
@@ -244,6 +286,7 @@ void MeshSets::build_draws(gd::RenderDevice& device, const globe_camera::GlobeCa
         if (part->motion) {
             put_turn(row, camera.view_rotation(), eye, *part->motion);
         }
+        put_cut(row, *part);
         row[36] = part->lit ? 1.0 : 0.0;
         row[47] = part->ground ? 1.0 : 0.0;
         if (layer == LAYER_TRANSLUCENT && part->closed) {
@@ -278,7 +321,8 @@ std::vector<globe_shadows::Caster> MeshSets::shadow_casters() const {
                            part->centres[i],
                            part->radii[i],
                            {},
-                           part->motion});
+                           part->motion,
+                           cut_of(*part)});
         }
     }
     return out;

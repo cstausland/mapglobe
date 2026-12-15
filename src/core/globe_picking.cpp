@@ -190,6 +190,9 @@ std::optional<PickResult> pick_lines(const globe_camera::GlobeCamera& camera,
                     (rows - 2) * globe_device::LINE_INSTANCE_FLOATS));
             line_set->place(seg.starts);
             line_set->place(seg.ends);
+            if (line_set->range) {
+                globe_lines::cut_segments(seg, *line_set->range); // as drawn
+            }
             pick_segments(camera, seg, line_set->owner, tolerance, x, y, terrain, best, best_key);
         }
     }
@@ -221,8 +224,12 @@ std::optional<PickResult> pick_lines(const globe_camera::GlobeCamera& camera,
             }
             for (const globe_tiles::Drape& drape : tile->drapes) {
                 if (drape.set == line_set->serial && !drape.rows.empty()) {
-                    pick_segments(camera, drape_segments(drape.rows), line_set->owner, tolerance,
-                                  x, y, terrain, best, best_key);
+                    globe_lines::Segments seg = drape_segments(drape.rows);
+                    if (line_set->range) {
+                        globe_lines::cut_segments(seg, *line_set->range);
+                    }
+                    pick_segments(camera, seg, line_set->owner, tolerance, x, y, terrain, best,
+                                  best_key);
                 }
             }
         }
@@ -304,9 +311,33 @@ std::optional<PickResult> pick_meshes(const globe_camera::GlobeCamera& camera,
                 }
                 continue;
             }
-            const std::vector<double> t = ray_triangles(ray.origin, ray.direction, pa, pb, pc);
+            std::vector<double> t = ray_triangles(ray.origin, ray.direction, pa, pb, pc);
             if (t.empty()) {
                 continue;
+            }
+            if (part->range && !part->chunk_measures.empty()) {
+                // A measured part is hit only where it is drawn: its measure there in range
+                const std::vector<float> measures = chunk.measures();
+                for (std::size_t k = 0; k < t.size(); ++k) {
+                    if (!std::isfinite(t[k])) {
+                        continue;
+                    }
+                    const Vec3 p = ray.origin + ray.direction * t[k];
+                    const Vec3 n = cross(pb[k] - pa[k], pc[k] - pa[k]);
+                    const double area = dot(n, n);
+                    const double wb =
+                        area > 0.0 ? dot(cross(p - pa[k], pc[k] - pa[k]), n) / area : 0.0;
+                    const double wc =
+                        area > 0.0 ? dot(cross(pb[k] - pa[k], p - pa[k]), n) / area : 0.0;
+                    const auto m = [&](std::size_t corner) {
+                        return static_cast<double>(measures[chunk.indices[3 * k + corner]]);
+                    };
+                    const double measure =
+                        part->measure_origin + (1.0 - wb - wc) * m(0) + wb * m(1) + wc * m(2);
+                    if (!(measure >= part->range->from && measure <= part->range->to)) {
+                        t[k] = INF;
+                    }
+                }
             }
             const auto k =
                 static_cast<std::size_t>(std::min_element(t.begin(), t.end()) - t.begin());

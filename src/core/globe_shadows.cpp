@@ -229,6 +229,11 @@ globe_device::RenderPass shadow_pass(const Plan& plan, int target, Vec3 eye,
                         row[static_cast<std::size_t>(52 + k)] = back[k] - static_cast<double>(high);
                     }
                 }
+                if (const std::optional<std::array<double, 3>>& cut = casters[i].cut) {
+                    for (int k = 0; k < 3; ++k) {
+                        row[static_cast<std::size_t>(60 + k)] = (*cut)[static_cast<std::size_t>(k)];
+                    }
+                }
                 put_matrix(row, 16, projection);
             }
             draws.push_back(casters[i].draw);

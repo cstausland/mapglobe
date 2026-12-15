@@ -44,6 +44,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -68,6 +69,7 @@ constexpr const char* ALTITUDE_MODES[] = {"auto", "ground", "relative", "msl", "
 // km), so that they follow the terrain; a line into at most RELATIVE_POINTS points
 constexpr double RELATIVE_STEP = 0.002;
 constexpr double RELATIVE_POINTS = 20000.0;
+constexpr double MAX_MEASURE = 1e30; // a shape's measures: float32 high parts in the shaders
 
 /// lon, lat, alt.
 using GeoPoint = std::array<double, 3>;
@@ -142,6 +144,11 @@ struct LabelItem {
 /// its corners turned as `corners` says (globe_outlines::CORNERS), and the bands are drawn
 /// as a closed shape is: filled, at an altitude, as a prism with top_altitude, with a wall
 /// (globe_outlines::corridor; a 2D map draws the same rings). Not for "straight" lines.
+/// measures (open lines only, not corridors): a value at each point of the rings, in
+/// order, rising along each ring: what the application measures a track by (a time, a
+/// distance), or none. Only the part whose measures lie in `shown` (from, to; either may be
+/// infinite) is drawn, the line and its wall cut where it starts and ends, between points
+/// too; GlobeScene::set_object_range changes it without building anything again.
 struct ShapeItem {
     std::vector<Ring> rings;
     bool closed = false;
@@ -161,6 +168,9 @@ struct ShapeItem {
     std::string top_altitude_mode;
     double corridor_width = 0.0;
     std::string corners = "round";
+    std::vector<double> measures;
+    std::array<double, 2> shown = {-std::numeric_limits<double>::infinity(),
+                                   std::numeric_limits<double>::infinity()};
 };
 
 /// Triangles between points, in one colour (colours of one) or one per point. lit: shaded
@@ -453,6 +463,10 @@ bool has_pose(const Item& item);
 /// without a pose (has_pose), and for a pose whose values are not numbers or whose latitude
 /// is beyond -90 to 90.
 Item with_pose(const Item& item, const Pose& pose);
+/// Show the item's measures from `from` to `to` (ShapeItem::shown). Throws
+/// std::invalid_argument, and changes nothing, for an item without measures and for a
+/// range that is not two numbers (infinities are; NaN is not). check: only check.
+void set_range(Item& item, double from, double to, bool check = false);
 
 /// Where an object with a pose stands as drawn: its frame (its origin, and its axes turned
 /// as the item says; a label's are ECEF's own, as it only moves), its origin's height above

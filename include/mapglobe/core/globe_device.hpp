@@ -66,10 +66,14 @@ constexpr int SURFACE_MODE_IMAGE = 5;
 // A grid (globe_grids): the draw's s, t a cell position or a raster position in the grid's
 // texture, clip to cap_south its constants (globe_grids::grid_constants).
 constexpr int SURFACE_MODE_GRID = 6;
-constexpr int LINE_INSTANCE_FLOATS = 14;
+// A line instance: its start and end (high and low parts), the metres along the line at
+// both, and the measures at both (high and low parts; 0 for a line without them). A mesh
+// vertex: its position (high and low parts), normal, colour and measure (float32, from
+// its part's measure origin). line.vert and mesh.vert have the layouts.
+constexpr int LINE_INSTANCE_FLOATS = 18;
 constexpr int POINT_INSTANCE_FLOATS = 6;
 constexpr int STAR_INSTANCE_FLOATS = 7; // J2000 direction, tint (r, g, b), magnitude
-constexpr int MESH_VERTEX_BYTES = 40;
+constexpr int MESH_VERTEX_BYTES = 44;
 constexpr int MODEL_VERTEX_BYTES = 36;    // position, normal, texture coordinates, colour
 constexpr int MODEL_INSTANCE_FLOATS = 25; // model.vert has the layout
 constexpr int FRAME_UNIFORM_FLOATS = 64;

@@ -4,8 +4,12 @@
 //
 // - A mesh part is one draw: a vertex buffer and a uint32 index buffer. Vertices carry
 //   their ECEF position as float32 high and low parts (made relative to the eye in the
-//   shader, as for lines and points), a normal (ECEF) and an RGBA colour (MESH_VERTEX_BYTES
-//   each; GlobeDevice.py has the layout).
+//   shader, as for lines and points), a normal (ECEF), an RGBA colour and a measure
+//   (MESH_VERTEX_BYTES each; GlobeDevice.py has the layout).
+// - A measured part (the wall under a measured line) can be cut to a range of its
+//   measures, as the line is (ChunkedSet::range): mesh.frag leaves out the rest. Its
+//   measures are float32 from the part's measure origin, their middle: for a day of
+//   seconds, to 2 ms (half a metre at an aircraft's speed).
 // - Parts on the ground (draped fills) are pulled towards the eye like ground lines and do
 //   not write depth, so they stack in z order, under all lines.
 // - Opaque parts write depth. Translucent parts do not, and are drawn after the lines,
@@ -60,8 +64,10 @@ Mesh wall_mesh(std::span<const Vec3> tops, std::span<const Vec3> bottoms,
 /// MeshPart.
 class MeshChunk : public globe_chunks::Chunk {
 public:
+    /// measures: one per point (from the part's measure origin), or none (0 each).
     MeshChunk(std::span<const Vec3> points, std::span<const Vec3> normals,
-              std::span<const Rgba8> colours, std::span<const Triangle> triangles);
+              std::span<const Rgba8> colours, std::span<const Triangle> triangles,
+              std::span<const float> measures = {});
 
     std::vector<std::uint8_t> vertices; // MESH_VERTEX_BYTES each
     std::vector<std::uint32_t> indices;
@@ -71,18 +77,20 @@ public:
 
     /// The vertices' positions (float32 high + low, in float64), as picking reads them.
     std::vector<Vec3> positions() const;
+    /// The vertices' measures (from the part's measure origin).
+    std::vector<float> measures() const;
 };
 
 /// A mesh: points (ECEF), triangles, colours (one for all, or one per point; 0..1).
 /// heights: the points' geodetic heights (for the near and far planes). ground: draped
-/// on the ground. lit: shaded in the lit look. normals: empty to compute them.
-/// Owner: MeshSets.
+/// on the ground. lit: shaded in the lit look. normals: empty to compute them. measures:
+/// one per point, or none. Owner: MeshSets.
 class MeshPart : public globe_chunks::ChunkedSet {
 public:
     MeshPart(globe_chunks::SetId id, std::span<const Vec3> points,
              std::span<const Triangle> triangles, std::span<const globe_device::Rgba> colours,
              std::span<const double> heights, bool ground = false, bool lit = true,
-             std::span<const Vec3> normals = {});
+             std::span<const Vec3> normals = {}, std::span<const double> measures = {});
 
     bool lit = true;
     std::size_t triangle_count = 0;
@@ -93,6 +101,7 @@ public:
     /// for every other part, both).
     bool closed = false;
     Rgba8 fill_colour = {0, 0, 0, 0}; // on the ground: the first point's colour
+    double measure_origin = 0.0;      // a measured part's: the middle of its measures
 
     const MeshChunk& mesh_chunk(std::size_t i) const;
     MeshChunk& mesh_chunk(std::size_t i);
@@ -105,6 +114,10 @@ private:
 
 /// All mesh parts of the scene. Owner: GlobeScene. A frame draws them in three layers
 /// (LAYER_*), each with build_draws.
+/// A measured part's row: its range, from its measure origin (60, 61), and 1 at 62
+/// (mesh.vert); nothing for the others.
+void put_cut(globe_device::Row& row, const MeshPart& part);
+
 class MeshSets : public globe_chunks::ChunkedSets {
 public:
     /// Add the culled parts of one layer to each depth slice they touch.

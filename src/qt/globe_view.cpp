@@ -720,6 +720,15 @@ void GlobeView::set_object_poses(std::span<const std::string> object_ids,
     scene_->set_object_poses(object_ids, poses);
 }
 
+void GlobeView::set_object_range(const std::string& object_id, double from, double to) {
+    scene_->set_object_range(object_id, from, to);
+}
+
+void GlobeView::set_object_ranges(std::span<const std::string> object_ids,
+                                  std::span<const double> froms, std::span<const double> tos) {
+    scene_->set_object_ranges(object_ids, froms, tos);
+}
+
 std::vector<std::string> GlobeView::object_ids() const {
     return scene_->object_ids();
 }

@@ -70,7 +70,8 @@ void push_row(std::vector<float>& rows, float value) {
     rows.insert(rows.end(), gd::LINE_INSTANCE_FLOATS, value);
 }
 
-void push_piece(std::vector<float>& rows, const Vec3& a, const Vec3& b, double da, double db) {
+void push_piece(std::vector<float>& rows, const Vec3& a, const Vec3& b, double da, double db,
+                double ma, double mb) {
     float row[gd::LINE_INSTANCE_FLOATS];
     for (int k = 0; k < 3; ++k) {
         const float ha = static_cast<float>(a[k]);
@@ -82,6 +83,12 @@ void push_piece(std::vector<float>& rows, const Vec3& a, const Vec3& b, double d
     }
     row[12] = static_cast<float>(da);
     row[13] = static_cast<float>(db);
+    const std::array<float, 2> ha = gc::split_value(ma);
+    const std::array<float, 2> hb = gc::split_value(mb);
+    row[14] = ha[0];
+    row[15] = ha[1];
+    row[16] = hb[0];
+    row[17] = hb[1];
     rows.insert(rows.end(), row, row + gd::LINE_INSTANCE_FLOATS);
 }
 
@@ -166,7 +173,7 @@ std::vector<std::pair<std::size_t, double>> groups_in(std::span<const Box> boxes
 
 GroundLines ground_lines(std::span<const double> lons, std::span<const double> lats,
                          std::span<const std::size_t> first, std::span<const double> dist_a,
-                         std::span<const double> dist_b) {
+                         std::span<const double> dist_b, std::span<const double> measures) {
     GroundLines g;
     const std::size_t count = first.size();
     g.lon_a.resize(count);
@@ -183,6 +190,10 @@ GroundLines ground_lines(std::span<const double> lons, std::span<const double> l
         g.lon_b[k] = lons[i] + wrapped(lons[i + 1] - lons[i]);
         g.lat_b[k] = lats[i + 1];
         g.joined[k] = k > 0 && first[k - 1] + 1 == i ? 1 : 0;
+        if (!measures.empty()) {
+            g.measure_a.push_back(measures[i]);
+            g.measure_b.push_back(measures[i + 1]);
+        }
     }
     for (const auto& group : gc::cell_groups(g.lon_a, g.lat_a, GROUP_ITEMS)) {
         std::vector<std::uint32_t> segments;
@@ -306,6 +317,14 @@ DrapedLines drape_lines(const gt::TerrainGrid& grid, const GroundLines& lines) {
         const auto dist_at = [&](double t) {
             return lines.dist_a[k] + t * (lines.dist_b[k] - lines.dist_a[k]);
         };
+        const auto measure_at = [&](double t) {
+            if (lines.measure_a.empty()) {
+                return 0.0;
+            }
+            // The segment's own measures at its ends, exactly: a join tells by them
+            return t >= 1.0 ? lines.measure_b[k]
+                            : lines.measure_a[k] + t * (lines.measure_b[k] - lines.measure_a[k]);
+        };
         Vec3 start = last_point;
         for (std::size_t j = 0; j + 1 < ts.size(); ++j) {
             const double tm = 0.5 * (ts[j] + ts[j + 1]);
@@ -317,7 +336,8 @@ DrapedLines drape_lines(const gt::TerrainGrid& grid, const GroundLines& lines) {
             const Vec3 end =
                 grid.on_triangle(x_at(ts[j + 1]), y_at(ts[j + 1]), cell.c, cell.r, cell.north_west)
                     .point;
-            push_piece(out.rows, start, end, dist_at(ts[j]), dist_at(ts[j + 1]));
+            push_piece(out.rows, start, end, dist_at(ts[j]), dist_at(ts[j + 1]), measure_at(ts[j]),
+                       measure_at(ts[j + 1]));
             start = end;
         }
         open = true;

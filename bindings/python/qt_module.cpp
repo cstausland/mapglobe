@@ -314,6 +314,24 @@ PYBIND11_MODULE(_qt, m) {
             py::arg("object_ids"), py::arg("lons"), py::arg("lats"), py::arg("alts") = py::none(),
             py::arg("headings") = py::none(), py::arg("pitches") = py::none(),
             py::arg("rolls") = py::none())
+        .def("set_object_range", &mq::GlobeView::set_object_range, py::arg("object_id"),
+             py::arg("start"), py::arg("end"))
+        .def(
+            "set_object_ranges",
+            [](mq::GlobeView& v, const std::vector<std::string>& object_ids, const Doubles& starts,
+               const Doubles& ends) {
+                const auto n = static_cast<py::ssize_t>(object_ids.size());
+                for (const Doubles* values : {&starts, &ends}) {
+                    if (values->ndim() != 1 || values->shape(0) != n) {
+                        throw std::invalid_argument(
+                            "set_object_ranges needs one value for each object");
+                    }
+                }
+                v.set_object_ranges(object_ids,
+                                    std::span<const double>(starts.data(), object_ids.size()),
+                                    std::span<const double>(ends.data(), object_ids.size()));
+            },
+            py::arg("object_ids"), py::arg("starts"), py::arg("ends"))
         .def("object_ids", &mq::GlobeView::object_ids)
         .def("object_at", &mq::GlobeView::object_at)
         .def("set_tile_download_enabled", &mq::GlobeView::set_tile_download_enabled)

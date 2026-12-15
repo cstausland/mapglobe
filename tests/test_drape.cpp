@@ -369,6 +369,40 @@ TEST_CASE(
     const auto end = exact(rows.pieces.back().b);
     CHECK(end[0] == doctest::Approx(g.grid_x(10.3)).epsilon(1e-9));
     CHECK(end[1] == doctest::Approx(g.grid_y(60.0)).epsilon(1e-9));
+    // A line without measures: 0 for them
+    for (const Piece& p : rows.pieces) {
+        CHECK(std::all_of(p.raw.begin() + 14, p.raw.end(), [](float v) { return v == 0.0f; }));
+    }
+
+    // With measures (seconds of a day in 2023, say): each piece's go along it as its
+    // segment's do, a join's the same on both sides, to the bit, and the line's last its own
+    const std::vector<double> measures = {1.7e9,         1.7e9 + 60.0,  1.7e9 + 90.5,
+                                          1.7e9 + 150.0, 1.7e9 + 200.0, 1.7e9 + 200.25};
+    const gdr::GroundLines measured =
+        gdr::ground_lines(lons, lats, first, dist_a, dist_b, measures);
+    const Rows timed = read_rows(gdr::drape_lines(g, measured));
+    REQUIRE(timed.kinds == rows.kinds);
+    const auto measure = [](float high, float low) {
+        return static_cast<double>(high) + static_cast<double>(low);
+    };
+    for (const Piece& p : timed.pieces) {
+        CHECK(measure(p.raw[16], p.raw[17]) >= measure(p.raw[14], p.raw[15]));
+    }
+    // Where the line comes in at the tile's west edge: along its first segment, linear in
+    // longitude as the pieces are cut
+    const double f = (t.west - lons[0]) / (lons[1] - lons[0]);
+    CHECK(std::abs(measure(timed.pieces[0].raw[14], timed.pieces[0].raw[15]) -
+                   (measures[0] + f * (measures[1] - measures[0]))) < 1e-4);
+    std::size_t k = 0;
+    for (std::size_t r = 1; r + 1 < timed.kinds.size(); ++r) {
+        if (timed.kinds[r] == 'P' && timed.kinds[r - 1] == 'P') {
+            const Piece& before = timed.pieces[k - 1];
+            const Piece& p = timed.pieces[k];
+            CHECK(std::equal(before.raw.begin() + 16, before.raw.end(), p.raw.begin() + 14));
+        }
+        k += timed.kinds[r] == 'P' ? 1 : 0;
+    }
+    CHECK(measure(timed.pieces.back().raw[16], timed.pieces.back().raw[17]) == 1.7e9 + 200.25);
 
     // Nothing in the tile: no rows
     const std::vector<double> far_lons = {20.0, 21.0};

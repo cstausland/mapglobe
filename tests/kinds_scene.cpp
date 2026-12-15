@@ -183,6 +183,11 @@ std::vector<double> floats_of(const std::vector<std::uint8_t>& bytes) {
     return out;
 }
 
+// The layouts the cases were recorded with, where they have grown since: the columns
+// added later are left out of a summary.
+constexpr std::size_t RECORDED_LINE_FLOATS = 14; // without the measures
+constexpr std::size_t RECORDED_MESH_BYTES = 40;  // without the measure
+
 /// The floats per vertex or instance, by pipeline and role (GlobeDevice); 0: unknown.
 std::size_t float_layout(int pipeline, const std::string& role) {
     if (pipeline == gd::PIPELINE_SURFACE && role == "vertex") {
@@ -234,7 +239,22 @@ json buffer_summary(const gd::RecordingDevice& device, int handle, int pipeline,
             table.insert(table.end(), f, f + 9);
             table.insert(table.end(), at + 36, at + 40);
         }
+        summary["bytes"] = count * RECORDED_MESH_BYTES;
         summary["columns"] = column_stats(table, 13);
+        return summary;
+    }
+    if (pipeline == gd::PIPELINE_LINE && role == "instance" && !data.empty() &&
+        data.size() % (4 * gd::LINE_INSTANCE_FLOATS) == 0) {
+        const std::vector<double> all = floats_of(data);
+        const std::size_t count = all.size() / gd::LINE_INSTANCE_FLOATS;
+        std::vector<double> table;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto row =
+                all.begin() + static_cast<std::ptrdiff_t>(i * gd::LINE_INSTANCE_FLOATS);
+            table.insert(table.end(), row, row + static_cast<std::ptrdiff_t>(RECORDED_LINE_FLOATS));
+        }
+        summary["bytes"] = count * RECORDED_LINE_FLOATS * 4;
+        summary["columns"] = column_stats(table, RECORDED_LINE_FLOATS);
         return summary;
     }
     const std::size_t width = float_layout(pipeline, role);

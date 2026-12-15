@@ -211,14 +211,17 @@ void bind_objects(py::module_& m) {
         m, "ShapeItem",
         "Rings of points, open (lines) or closed (polygons), like GeoShapeItem. corridor_width "
         "above 0 (metres) makes open paths a corridor: a band that wide, its corners \"round\", "
-        "\"mitre\" or \"bevel\".")
+        "\"mitre\" or \"bevel\". measures (open lines only): a value at each point of the "
+        "rings in order, rising along each ring (a time, a distance); only the part whose "
+        "measures lie in shown (start, end) is drawn, cut between points too.")
         .def(py::init([](const py::object& rings, bool closed, const std::string& interpolation,
                          const std::string& colour, double width, double dash, double gap,
                          const std::string& fill_colour, bool extrude,
                          const std::string& wall_colour, std::optional<double> top_altitude,
                          bool vertical_edges, double dash2, double gap2,
                          const std::string& altitude_mode, const std::string& top_altitude_mode,
-                         double corridor_width, const std::string& corners) {
+                         double corridor_width, const std::string& corners,
+                         const std::optional<Doubles>& measures, const py::object& shown) {
                  go::ShapeItem item;
                  item.rings = rings_of(rings);
                  item.closed = closed;
@@ -238,6 +241,12 @@ void bind_objects(py::module_& m) {
                  item.top_altitude_mode = top_altitude_mode;
                  item.corridor_width = corridor_width;
                  item.corners = corners;
+                 if (measures) {
+                     item.measures.assign(measures->data(), measures->data() + measures->size());
+                 }
+                 if (!shown.is_none()) {
+                     item.shown = numbers_of<2>(shown, "shown");
+                 }
                  go::validate(item);
                  return item;
              }),
@@ -247,7 +256,8 @@ void bind_objects(py::module_& m) {
              py::arg("wall_colour") = "#40000000", py::arg("top_altitude") = py::none(),
              py::arg("vertical_edges") = false, py::arg("dash2") = 0.0, py::arg("gap2") = 0.0,
              py::arg("altitude_mode") = "auto", py::arg("top_altitude_mode") = "",
-             py::arg("corridor_width") = 0.0, py::arg("corners") = "round")
+             py::arg("corridor_width") = 0.0, py::arg("corners") = "round",
+             py::arg("measures") = py::none(), py::arg("shown") = py::none())
         .def_readwrite("closed", &go::ShapeItem::closed)
         .def_readwrite("interpolation", &go::ShapeItem::interpolation)
         .def_readwrite("colour", &go::ShapeItem::colour)
@@ -257,7 +267,20 @@ void bind_objects(py::module_& m) {
         .def_readwrite("altitude_mode", &go::ShapeItem::altitude_mode)
         .def_readwrite("top_altitude_mode", &go::ShapeItem::top_altitude_mode)
         .def_readwrite("corridor_width", &go::ShapeItem::corridor_width)
-        .def_readwrite("corners", &go::ShapeItem::corners);
+        .def_readwrite("corners", &go::ShapeItem::corners)
+        .def_property(
+            "measures",
+            [](const go::ShapeItem& i) { return Doubles(i.measures.size(), i.measures.data()); },
+            [](go::ShapeItem& i, const Doubles& measures) {
+                i.measures.assign(measures.data(), measures.data() + measures.size());
+            },
+            "A value at each point (a copy); empty for none.")
+        .def_property(
+            "shown", [](const go::ShapeItem& i) { return tuple_of(i.shown); },
+            [](go::ShapeItem& i, const py::object& shown) {
+                i.shown = numbers_of<2>(shown, "shown");
+            },
+            "The measures drawn: (start, end).");
 
     py::class_<go::MeshItem>(m, "MeshItem",
                              "Triangles between points, in one colour or one per point.")

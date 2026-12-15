@@ -13,6 +13,7 @@ layout(location = 1) in vec3 v_normal;
 layout(location = 2) in float v_w;
 layout(location = 3) in vec3 v_up;
 layout(location = 4) in vec3 v_view;
+layout(location = 5) in vec2 v_cut;             // below 0: outside the measure range
 
 layout(location = 0) out vec4 frag_color;
 
@@ -43,6 +44,7 @@ layout(std140, binding = 1) uniform Draw {
     vec4 eye_high;        // the eye, ECEF, split like the points
     vec4 eye_low;
     vec4 turn;            // a moved part's turn (mesh.vert)
+    vec4 cut;             // the measures drawn (mesh.vert)
 } draw;
 
 #include "atmosphere.glsl"
@@ -60,8 +62,16 @@ vec3 to_srgb(vec3 c)
 
 void main()
 {
+    // A measured part's cut (mesh.vert's v_cut): soft over a pixel, as a triangle's edge is
+    // with multisampling (a discard is not). Its derivatives are taken before any fragment
+    // is left out. 1 for every other part.
+    float inside = min(v_cut.x, v_cut.y);
+    float cut_cover = clamp(0.5 + inside / max(fwidth(inside), 1e-30), 0.0, 1.0);
     // The depth slice's own part of the view (GlobeDepth).
     if (v_w < draw.extra.z || v_w >= draw.extra.w)
+        discard;
+    // Outside the measure range
+    if (cut_cover <= 0.0)
         discard;
     // A closed volume seen through is drawn twice, its far side first: one side each time,
     // told apart by its outward normal.
@@ -77,5 +87,5 @@ void main()
         vec3 lit = to_linear(color.rgb) * ground_light(eye + v_view, n, normalize(v_up), sunlit);
         color.rgb = to_srgb(min(haze(v_view, lit), vec3(1.0)));
     }
-    frag_color = color;
+    frag_color = vec4(color.rgb, color.a * cut_cover);
 }

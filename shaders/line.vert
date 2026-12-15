@@ -11,6 +11,11 @@
 // meet exactly: no gap and no overlap (an overlap would blend twice and show as a dot).
 // Elsewhere (the ends of a part, a turn sharper than the mitre limit, a point behind the
 // near plane) the quad ends square, half a width beyond the point.
+//
+// Measures: a measured line (a track) draws only the part whose measures lie in the
+// draw's range. A segment outside it is left out; one across an end of it ends there,
+// square. The segment keeps its own direction and dashes, so the joins of its neighbours
+// and the dashes stay where they are as the range moves.
 
 layout(location = 0) in vec2 corner;      // x: 0 at the start, 1 at the end; y: side -1 or +1
 layout(location = 1) in vec3 start_high;
@@ -26,6 +31,7 @@ layout(location = 10) in vec3 next_start_high;  // the segment after
 layout(location = 11) in vec3 next_start_low;
 layout(location = 12) in vec3 next_end_high;
 layout(location = 13) in vec3 next_end_low;
+layout(location = 14) in vec4 measure;    // at the start and the end, high and low parts each
 
 // Screen-space quantities must be interpolated linearly on the screen, but a draped quad
 // has corners at different depths, so perspective-correct interpolation would skew them.
@@ -60,7 +66,9 @@ layout(std140, binding = 1) uniform Draw {
     vec4 earth;           // the Earth's centre in view space; w: drape on the ground (0/1)
     vec4 eye_high;        // the eye, ECEF, split like the points
     vec4 eye_low;
-    vec4 pattern;         // a second dash and gap after the first (dash-dot), 0 = none
+    vec4 pattern;         // a second dash and gap after the first (dash-dot), 0 = none;
+                          // z: cut to the measure range (0/1)
+    vec4 range;           // the measures drawn: from (high, low parts), to (high, low)
 } draw;
 
 const float MIN_SCREEN_LENGTH = 1e-3;     // device pixels: shorter segments are not joined
@@ -110,8 +118,36 @@ void main()
         v_w = 1.0;
         return;
     }
+    // The measure range: the part drawn, ta to tb as fractions of the segment. Measures
+    // less the range's ends as high and low parts, as for the points: exact near them.
+    float ta = 0.0;
+    float tb = 1.0;
+    bool start_inside = true;                             // inside the range: joined there
+    bool end_inside = true;
+    if (draw.pattern.z > 0.5) {
+        precise float start_from = (measure.x - draw.range.x) + (measure.y - draw.range.y);
+        precise float start_to = (draw.range.z - measure.x) + (draw.range.w - measure.y);
+        precise float end_from = (measure.z - draw.range.x) + (measure.w - draw.range.y);
+        precise float end_to = (draw.range.z - measure.z) + (draw.range.w - measure.w);
+        precise float span = (measure.z - measure.x) + (measure.w - measure.y);
+        if (span > 0.0) {
+            ta = max(-start_from / span, 0.0);
+            tb = min(start_to / span, 1.0);
+        }
+        if (end_from <= 0.0 || start_to <= 0.0 || tb <= ta) {
+            gl_Position = vec4(0.0, 0.0, 2.0, 1.0);      // outside the range: outside
+            v_across = 0.0;
+            v_along = 0.0;
+            v_w = 1.0;
+            return;
+        }
+        start_inside = start_from > 0.0;
+        end_inside = end_to > 0.0;
+    }
     vec4 a = view_of(start_high, start_low);
     vec4 b = view_of(end_high, end_low);
+    vec4 a0 = a;                                          // before the near plane cuts them
+    vec4 b0 = b;
     bool a_cut = a.z > cz;
     bool b_cut = b.z > cz;
     if (a_cut && b_cut) {
@@ -123,15 +159,26 @@ void main()
     }
     float da = distance.x;
     float db = distance.y;
+    float na = 0.0;                                       // the part in front, as fractions
+    float nb = 1.0;
     if (a_cut) {
         float f = cut_fraction(a, b, cz);
         a = mix(a, b, f);
         da = mix(da, db, f);
+        na = f;
     }
     if (b_cut) {
         float f = cut_fraction(b, a, cz);
         b = mix(b, a, f);
         db = mix(db, da, f);
+        nb = 1.0 - f;
+    }
+    if (tb <= na || ta >= nb) {
+        gl_Position = vec4(0.0, 0.0, 2.0, 1.0);          // the part drawn is behind: outside
+        v_across = 0.0;
+        v_along = 0.0;
+        v_w = 1.0;
+        return;
     }
     vec2 sa = screen_of(a);
     vec2 sb = screen_of(b);
@@ -145,14 +192,22 @@ void main()
     float end_sign = corner.x * 2.0 - 1.0;
     vec4 p = at_start ? a : b;
     vec2 sp = at_start ? sa : sb;
+    // Cut inside by the measure range: this end moves along the segment to the cut.
+    bool moved = at_start ? ta > na : tb < nb;
+    if (moved) {
+        p = mix(a0, b0, at_start ? ta : tb);
+        sp = screen_of(p);
+    }
 
     // A square end, half a width beyond the point (flat at a seam) ...
-    bool seam = at_start ? prev_start_high.x > SEAM : next_start_high.x > SEAM;
+    bool seam = !moved && (at_start ? prev_start_high.x > SEAM : next_start_high.x > SEAM);
     vec2 offset = normal * (side * half_width) + dir * (seam ? 0.0 : end_sign * half_width);
     // ... or a mitre with the neighbour that shares this point.
     bool joined = at_start
-        ? (!a_cut && all(equal(prev_end_high, start_high)) && all(equal(prev_end_low, start_low)))
-        : (!b_cut && all(equal(next_start_high, end_high)) && all(equal(next_start_low, end_low)));
+        ? (!a_cut && start_inside && all(equal(prev_end_high, start_high))
+           && all(equal(prev_end_low, start_low)))
+        : (!b_cut && end_inside && all(equal(next_start_high, end_high))
+           && all(equal(next_start_low, end_low)));
     if (joined && len > MIN_SCREEN_LENGTH) {
         // The neighbour's far end, clipped exactly as the neighbour clips it itself.
         vec4 other = at_start ? view_of(prev_start_high, prev_start_low)
@@ -197,9 +252,10 @@ void main()
     // Both are affine on the screen, so the four corners give exact values inside.
     // Dashes: the phase at the start comes from the distance along the line; within the
     // segment the pattern advances by its length on the screen, so dashes keep their
-    // size in pixels.
+    // size in pixels (and their places on a segment cut by the measure range).
     float phase = da * draw.style.w;
-    float along = (at_start ? phase : phase + len) + dot(offset, dir);
+    float along_p = moved ? phase + dot(sp - sa, dir) : (at_start ? phase : phase + len);
+    float along = along_p + dot(offset, dir);
     v_across = side * half_width * position.w;
     v_along = along * position.w;
     v_w = position.w;

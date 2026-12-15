@@ -79,10 +79,15 @@ struct LineStyle {
 struct Segments {
     std::vector<Vec3> starts;
     std::vector<Vec3> ends;
+    std::vector<double> start_measures;
+    std::vector<double> end_measures;
 };
-/// The start and end points (float64 ECEF) of line instance rows (LINE_INSTANCE_FLOATS
-/// each).
+/// The start and end points (float64 ECEF) and measures of line instance rows
+/// (LINE_INSTANCE_FLOATS each).
 Segments segment_points(std::span<const float> instances);
+/// The segments' parts within a measure range, as line.vert draws them: the others left
+/// out, the rest cut where the range starts and ends.
+void cut_segments(Segments& segments, const globe_chunks::MeasureRange& range);
 
 /// A longitude difference taken the short way, in -180..180.
 double wrap_difference(double d);
@@ -94,14 +99,15 @@ struct Densified {
     std::vector<double> lats;
     std::vector<double> heights;
     std::vector<std::int64_t> starts;
+    std::vector<double> measures; // empty: none given
 };
 /// Cut every segment of every part into pieces of at most `step` degrees along the path
-/// (geodesic: step x 111 km), with heights linear along each segment. "straight" is not
-/// cut. Parts of fewer than two points are dropped. heights: one per point, or one for
-/// all.
+/// (geodesic: step x 111 km), with heights (and measures) linear along each segment.
+/// "straight" is not cut. Parts of fewer than two points are dropped. heights: one per
+/// point, or one for all. measures: one per point, or none.
 Densified densify_path(std::span<const double> lons, std::span<const double> lats,
                        std::span<const double> heights, std::span<const std::int64_t> starts,
-                       double step, const std::string& path);
+                       double step, const std::string& path, std::span<const double> measures = {});
 /// densify_path along "lonlat" at height 0.
 Densified densify(std::span<const double> lons, std::span<const double> lats,
                   std::span<const std::int64_t> starts, double step);
@@ -116,12 +122,18 @@ using HeightBase = std::function<void(std::span<const double> lons, std::span<co
 /// One set of polylines with one style. Owner: LineSets. A set whose heights are all 0, that
 /// follows the globe and has no base lies on the ground. Chunk instances: a blank instance,
 /// the segments in line order, a blank instance.
+///
+/// measures: a value at each point, rising along each line (a time, a distance: what the
+/// application measures a track by), or none. A measured set can be cut to a range of
+/// them (ChunkedSet::range): line.vert cuts each segment where the range starts and ends,
+/// so a range that changes builds nothing again.
 class LineSet : public globe_chunks::ChunkedSet {
 public:
     LineSet(globe_chunks::SetId id, std::span<const double> lons, std::span<const double> lats,
             std::span<const std::int64_t> starts, const LineStyle& style,
             std::span<const double> heights, double densify_step = 0.1,
-            const std::string& path = "lonlat", const HeightBase& base = {});
+            const std::string& path = "lonlat", const HeightBase& base = {},
+            std::span<const double> measures = {});
 
     LineStyle style;
     std::string path;
@@ -131,6 +143,7 @@ public:
     double sag = 0.0;         // straight: how far the longest chord dips
     std::vector<Vec3> points; // the densified, lifted points (ECEF)
     std::vector<std::int64_t> point_starts;
+    std::vector<double> point_measures; // the densified points' measures; empty: none
 
     /// A set on the ground, as terrain drapes it (globe_drape): made when first asked for.
     const globe_drape::GroundLines& ground_lines() const;
@@ -140,11 +153,16 @@ private:
 
     void build(std::span<const double> lons, std::span<const double> lats,
                std::span<const std::int64_t> starts, std::span<const double> heights,
-               double densify_step, const HeightBase& base, double& lowest, double& highest);
+               std::span<const double> measures, double densify_step, const HeightBase& base,
+               double& lowest, double& highest);
     void add_chunk(const std::vector<std::size_t>& index, const std::vector<Vec3>& a,
                    const std::vector<Vec3>& b, const std::vector<double>& dist_a,
-                   const std::vector<double>& dist_b);
+                   const std::vector<double>& dist_b, const std::vector<std::size_t>& first);
 };
+
+/// A line row's measure range (60..63, pattern.z 58: line.vert), for a measured set with
+/// one; nothing for the others.
+void put_range(globe_device::Row& row, const LineSet& set);
 
 /// The graticule spacing (degrees) for a view whose centre is range_m away.
 double graticule_step(double range_m, double tan_half_fov);

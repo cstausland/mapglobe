@@ -103,6 +103,8 @@ struct Caster {
     double radius = 0.0;
     Vec3 origin;
     std::optional<Motion> motion; // a mesh moved as a whole (globe_chunks::ChunkedSet)
+    /// A measured mesh's cut: its row's 60..62 (globe_meshes::put_cut).
+    std::optional<std::array<double, 3>> cut;
 };
 
 /// The pass that draws the casters into the map (target, a depth target of MAP_SIZE):
