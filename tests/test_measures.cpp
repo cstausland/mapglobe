@@ -1,8 +1,8 @@
 // Measured lines (tracks): measures densified with the path and carried by the line rows as
 // high and low parts; line.vert's cut, in float32, where a range starts and ends between
 // points; cut_segments; a track and its wall cut in the scene without being built again
-// (their rows, culling, picking, the shadow casters); what is refused. Draped lines carry
-// measures too: test_drape.cpp.
+// (their rows, culling, picking, the shadow casters); what a 2D map draws of a track
+// (map_outline); what is refused. Draped lines carry measures too: test_drape.cpp.
 
 #include <mapglobe/core/globe_device.hpp>
 #include <mapglobe/core/globe_lines.hpp>
@@ -19,6 +19,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -262,6 +263,136 @@ TEST_CASE("measures: line.vert's cut, in float32, where a range starts and ends 
         CHECK(all.end_inside);
     }
     CHECK(set.in_range(0));
+}
+
+TEST_CASE("measures: a 2D map draws the part shown, cut where the globe cuts it") {
+    // Four points, 100 to 400 m up, at 0, 10, 20 and 30 s
+    go::ShapeItem track;
+    track.rings = {
+        {{15.0, 67.9, 100.0}, {15.1, 67.9, 200.0}, {15.2, 67.95, 300.0}, {15.3, 67.95, 400.0}}};
+    track.interpolation = "lonlat";
+    track.measures = {0.0, 10.0, 20.0, 30.0};
+    go::validate(track);
+    const go::Ring& ring = track.rings[0];
+    const auto outline = [&](double from, double to) {
+        go::ShapeItem shown = track;
+        shown.shown = {from, to};
+        return go::map_outline(shown);
+    };
+    const auto same = [](const go::GeoPoint& p, const go::GeoPoint& q) {
+        return std::abs(p[0] - q[0]) < 1e-12 && std::abs(p[1] - q[1]) < 1e-12 &&
+               std::abs(p[2] - q[2]) < 1e-9;
+    };
+    // All of it by default, as given
+    CHECK(go::map_outline(track) == track.rings);
+    CHECK(outline(-INF, INF) == track.rings);
+    CHECK(outline(0.0, 30.0) == track.rings);
+    // Cut between points: on the path, the heights linear in between; the points between
+    // as they are
+    std::vector<go::Ring> part = outline(5.0, 25.0);
+    REQUIRE(part.size() == 1);
+    REQUIRE(part[0].size() == 4);
+    CHECK(same(part[0][0], {15.05, 67.9, 150.0}));
+    CHECK(part[0][1] == ring[1]);
+    CHECK(part[0][2] == ring[2]);
+    CHECK(same(part[0][3], {15.25, 67.95, 350.0}));
+    // From and to points: those, exactly
+    CHECK(outline(10.0, 20.0) == std::vector<go::Ring>{{ring[1], ring[2]}});
+    // Open at one end
+    part = outline(-INF, 5.0);
+    REQUIRE(part.size() == 1);
+    REQUIRE(part[0].size() == 2);
+    CHECK(part[0][0] == ring[0]);
+    CHECK(same(part[0][1], {15.05, 67.9, 150.0}));
+    part = outline(27.5, INF);
+    REQUIRE(part.size() == 1);
+    REQUIRE(part[0].size() == 2);
+    CHECK(same(part[0][0], {15.275, 67.95, 375.0}));
+    CHECK(part[0][1] == ring[3]);
+    // Nothing: beyond the measures, up to the first, of no length, the wrong way round
+    CHECK(outline(40.0, 50.0).empty());
+    CHECK(outline(-10.0, 0.0).empty());
+    CHECK(outline(12.0, 12.0).empty());
+    CHECK(outline(20.0, 10.0).empty());
+    // A shape without measures: as given, whatever its range
+    go::ShapeItem plain = track;
+    plain.measures.clear();
+    plain.shown = {5.0, 25.0};
+    CHECK(go::map_outline(plain) == plain.rings);
+    // Two lines: each its own part, or none
+    go::ShapeItem two = track;
+    two.rings.push_back({{16.0, 68.0, 0.0}, {16.1, 68.0, 0.0}});
+    two.measures.insert(two.measures.end(), {100.0, 110.0});
+    go::validate(two);
+    two.shown = {25.0, 105.0};
+    part = go::map_outline(two);
+    REQUIRE(part.size() == 2);
+    CHECK(part[0].size() == 2);
+    CHECK(part[0][1] == ring[3]);
+    CHECK(same(part[1][0], {16.0, 68.0, 0.0}));
+    CHECK(same(part[1][1], {16.05, 68.0, 0.0}));
+    two.shown = {0.0, 30.0};
+    CHECK(go::map_outline(two) == track.rings);
+    // A stop (two points at one time) where the range starts: from its second point, as
+    // line.vert draws it
+    go::ShapeItem stop = track;
+    stop.measures = {0.0, 10.0, 10.0, 30.0};
+    stop.shown = {10.0, 20.0};
+    part = go::map_outline(stop);
+    REQUIRE(part.size() == 1);
+    REQUIRE(part[0].size() == 2);
+    CHECK(part[0][0] == ring[2]);
+    CHECK(same(part[0][1], {15.25, 67.95, 350.0}));
+
+    // Along a geodesic: there, at the distance along it, and where the globe's line is cut
+    // (within the chords it draws between its densified points, lifted by their sag)
+    const std::vector<double> lons = {15.0, 16.0};
+    const std::vector<double> lats = {67.9, 68.3};
+    const std::vector<double> heights = {100.0};
+    const std::vector<std::int64_t> starts = {0};
+    const std::vector<double> times = {T0, T0 + 100.0};
+    go::ShapeItem geodesic;
+    geodesic.rings = {{{lons[0], lats[0], 100.0}, {lons[1], lats[1], 100.0}}};
+    geodesic.measures = times;
+    geodesic.shown = {T0 + 37.0, INF};
+    part = go::map_outline(geodesic);
+    REQUIRE(part.size() == 1);
+    REQUIRE(part[0].size() == 2);
+    const go::GeoPoint cut = part[0][0];
+    const gl::GeodesicInverse whole = gl::wgs84_inverse(lons[0], lats[0], lons[1], lats[1]);
+    const gl::GeodesicInverse to_cut = gl::wgs84_inverse(lons[0], lats[0], cut[0], cut[1]);
+    CHECK(std::abs(to_cut.distance - 0.37 * whole.distance) < 1e-6);
+    CHECK(std::abs(to_cut.azimuth - whole.azimuth) < 1e-9);
+    CHECK(part[0][1] == geodesic.rings[0][1]);
+    gl::LineSet set({"geodesic", "", false}, lons, lats, starts, {}, heights, 0.1, "geodesic", {},
+                    times);
+    const std::vector<float>& rows = set.chunks[0]->instances; // without its blank rows
+    gl::Segments seg = gl::segment_points(std::span<const float>(rows).subspan(
+        gd::LINE_INSTANCE_FLOATS, rows.size() - 2 * gd::LINE_INSTANCE_FLOATS));
+    gl::cut_segments(seg, {T0 + 37.0, INF});
+    REQUIRE_FALSE(seg.starts.empty());
+    CHECK(std::abs(seg.start_measures[0] - (T0 + 37.0)) < 1e-4);
+    CHECK(norm(seg.starts[0] - gm::geodetic_point(cut[0], cut[1], cut[2])) < 5.0);
+    // A rhumb line: its longitude and Mercator y linear
+    go::ShapeItem rhumb = geodesic;
+    rhumb.interpolation = "rhumb";
+    const go::GeoPoint r = go::map_outline(rhumb)[0][0];
+    CHECK(std::abs(r[0] - 15.37) < 1e-12);
+    const double ya = gl::mercator_y(lats[0]);
+    CHECK(std::abs(gl::mercator_y(r[1]) - (ya + 0.37 * (gl::mercator_y(lats[1]) - ya))) < 1e-12);
+    // A straight line: on the chord, below the parallel's latitude
+    go::ShapeItem chord;
+    chord.rings = {{{0.0, 60.0, 1000.0}, {40.0, 60.0, 3000.0}}};
+    chord.interpolation = "straight";
+    chord.measures = {0.0, 1.0};
+    chord.shown = {0.5, INF};
+    const go::GeoPoint c = go::map_outline(chord)[0][0];
+    const gm::Geodetic middle = gm::point_to_geodetic(
+        (gm::geodetic_point(0.0, 60.0, 1000.0) + gm::geodetic_point(40.0, 60.0, 3000.0)) * 0.5);
+    CHECK(std::abs(c[0] - middle.lon) < 1e-9);
+    CHECK(std::abs(c[1] - middle.lat) < 1e-9);
+    CHECK(c[1] > 61.0);    // the great circle's, not lonlat's 60
+    CHECK(c[2] == 2000.0); // as given, linear
 }
 
 TEST_CASE("measures: a track and its wall cut in the scene, not built again") {

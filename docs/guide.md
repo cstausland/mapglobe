@@ -130,6 +130,8 @@ values, cut between points too, so that a trail ends at its aircraft. Its wall, 
 extruded, is cut the same way, and its dashes stay where they are along the line as the
 range moves. `set_object_range(id, from, to)` and `set_object_ranges(ids, froms, tos)`
 change the range without building the line again (well under a microsecond a track). A
+2D map gets the same part from `map_outline(item)`, cut where the globe cuts it, for the
+item's own `shown`: the scene's range is the scene's, so set it on the item too. A
 track's hidden parts are not picked. A track that grows from live data, its points not
 known ahead, is added again with its new points.
 

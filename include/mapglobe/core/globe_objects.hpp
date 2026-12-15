@@ -148,7 +148,8 @@ struct LabelItem {
 /// order, rising along each ring: what the application measures a track by (a time, a
 /// distance), or none. Only the part whose measures lie in `shown` (from, to; either may be
 /// infinite) is drawn, the line and its wall cut where it starts and ends, between points
-/// too; GlobeScene::set_object_range changes it without building anything again.
+/// too; GlobeScene::set_object_range changes it without building anything again. A 2D map
+/// draws the same part (map_outline).
 struct ShapeItem {
     std::vector<Ring> rings;
     bool closed = false;
@@ -378,10 +379,12 @@ void validate(const Item& item);
 ShapeItem as_drawn(const ShapeItem& item);
 
 /// What a 2D map draws for a new 3D object, as rings: a shape's own (a corridor's bands, an
-/// open shape's lines), a sphere's outline seen from above (closed), a cone's footprint (if
-/// it has one and reaches the Earth), or else its outline seen from above; an image's outline
-/// (closed); a 3D grid's footprint (globe_grids3d::footprint: its frame's outer edge, a radar's
-/// ground under its beams). Points, labels, meshes and grids: none, as they have their own.
+/// open shape's lines; a track's, with measures, only the part in `shown`, cut between points
+/// where the globe cuts it: on its path, the heights linear in between; none if no part is),
+/// a sphere's outline seen from above (closed), a cone's footprint (if it has one and reaches
+/// the Earth), or else its outline seen from above; an image's outline (closed); a 3D grid's
+/// footprint (globe_grids3d::footprint: its frame's outer edge, a radar's ground under its
+/// beams). Points, labels, meshes and grids: none, as they have their own.
 /// store: as for build_parts (what the heights count from, the exaggeration), for a cone's
 /// footprint as on the globe.
 std::vector<Ring> map_outline(const Item& item, const globe_terrain::HeightStore* store = nullptr);

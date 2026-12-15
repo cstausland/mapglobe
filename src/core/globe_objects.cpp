@@ -662,8 +662,82 @@ ShapeItem as_drawn(const ShapeItem& item) {
     return band;
 }
 
+namespace {
+
+/// The point a fraction t (0 to 1) of the way from a to b, as a line along `path` is drawn:
+/// on the path as densify_path places its points ("straight": on the chord), its height
+/// linear between theirs.
+GeoPoint along(const GeoPoint& a, const GeoPoint& b, double t, const std::string& path) {
+    const double height = a[2] + (b[2] - a[2]) * t;
+    if (path == "straight") {
+        const Vec3 pa = gm::geodetic_point(a[0], a[1], a[2]);
+        const Vec3 pb = gm::geodetic_point(b[0], b[1], b[2]);
+        const gm::Geodetic g = gm::point_to_geodetic(pa + (pb - pa) * t);
+        return {g.lon, g.lat, height};
+    }
+    const std::array<double, 2> p = gl::PathSegment(a[0], a[1], b[0], b[1], path).at(t);
+    return {p[0], p[1], height};
+}
+
+/// A track's rings for its shown range, as the globe draws them (globe_lines::cut_segments):
+/// the segments whose measures reach into the range, cut where it starts and ends.
+std::vector<Ring> shown_rings(const ShapeItem& shape) {
+    const double from = shape.shown[0];
+    const double to = shape.shown[1];
+    std::vector<Ring> out;
+    Ring part;
+    const auto end_part = [&] {
+        if (!part.empty()) {
+            out.push_back(std::move(part));
+            part.clear();
+        }
+    };
+    std::size_t first = 0; // the ring's first point among the measures
+    for (const Ring& ring : shape.rings) {
+        const double* m = shape.measures.data() + first;
+        first += ring.size();
+        for (std::size_t k = 0; k + 1 < ring.size(); ++k) {
+            const double ma = m[k];
+            const double mb = m[k + 1];
+            if (!(from < to && mb > from && ma < to)) {
+                end_part();
+                continue;
+            }
+            double t0 = 0.0;
+            double t1 = 1.0;
+            if (mb > ma) {
+                t0 = std::max(0.0, (from - ma) / (mb - ma));
+                t1 = std::min(1.0, (to - ma) / (mb - ma));
+            }
+            if (t0 > 0.0) {
+                end_part();
+            }
+            if (part.empty()) {
+                part.push_back(t0 > 0.0 ? along(ring[k], ring[k + 1], t0, shape.interpolation)
+                                        : ring[k]);
+            }
+            part.push_back(t1 < 1.0 ? along(ring[k], ring[k + 1], t1, shape.interpolation)
+                                    : ring[k + 1]);
+            if (t1 < 1.0) {
+                end_part();
+            }
+        }
+        end_part();
+    }
+    return out;
+}
+
+} // namespace
+
 std::vector<Ring> map_outline(const Item& item, const globe_terrain::HeightStore* store) {
     if (const auto* shape = std::get_if<ShapeItem>(&item)) {
+        std::size_t count = 0;
+        for (const Ring& ring : shape->rings) {
+            count += ring.size();
+        }
+        if (!shape->measures.empty() && shape->measures.size() == count) {
+            return shown_rings(*shape); // a track: as validate allows, an open line
+        }
         return as_drawn(*shape).rings;
     }
     if (const auto* sphere = std::get_if<SphereItem>(&item)) {

@@ -166,6 +166,48 @@ double mercator_y(double lat) {
     return std::log(std::tan(py::radians(45.0 + 0.5 * lat)));
 }
 
+PathSegment::PathSegment(double lon_a, double lat_a, double lon_b, double lat_b,
+                         const std::string& path)
+    : lon_a_(lon_a), lat_a_(lat_a), dlon_(lon_b - lon_a), dlat_(lat_b - lat_a) {
+    if (path == "geodesic") {
+        kind_ = Kind::GEODESIC;
+        const GeodesicInverse g = wgs84_inverse(lon_a, lat_a, lon_b, lat_b);
+        azimuth_ = g.azimuth;
+        length_ = g.distance;
+    } else if (path == "rhumb") {
+        kind_ = Kind::RHUMB;
+        dlon_ = wrap_difference(dlon_);
+        ya_ = mercator_y(lat_a);
+        yb_ = mercator_y(lat_b);
+    } else if (path == "straight") {
+        kind_ = Kind::STRAIGHT;
+    }
+}
+
+std::int64_t PathSegment::pieces(double step) const {
+    if (kind_ == Kind::STRAIGHT) {
+        return 1;
+    }
+    const double size = kind_ == Kind::GEODESIC ? length_ / (step * METRES_PER_DEGREE)
+                                                : std::max(std::abs(dlon_), std::abs(dlat_)) / step;
+    return std::max<std::int64_t>(1, static_cast<std::int64_t>(std::ceil(size)));
+}
+
+std::array<double, 2> PathSegment::at(double f) const {
+    if (f == 0.0) {
+        return {lon_a_, lat_a_};
+    }
+    if (kind_ == Kind::GEODESIC) {
+        const LonLat q = wgs84_forward(lon_a_, lat_a_, azimuth_, length_ * f);
+        return {q.lon, q.lat};
+    }
+    if (kind_ == Kind::RHUMB) {
+        return {lon_a_ + dlon_ * f,
+                py::degrees(2.0 * std::atan(std::exp(ya_ + (yb_ - ya_) * f))) - 90.0};
+    }
+    return {lon_a_ + dlon_ * f, lat_a_ + dlat_ * f};
+}
+
 Densified densify_path(std::span<const double> lons, std::span<const double> lats,
                        std::span<const double> heights, std::span<const std::int64_t> starts,
                        double step, const std::string& path, std::span<const double> measures) {
@@ -185,52 +227,13 @@ Densified densify_path(std::span<const double> lons, std::span<const double> lat
         out.starts.push_back(static_cast<std::int64_t>(out.lons.size()));
         for (std::size_t a = start; a + 1 < end; ++a) {
             const std::size_t b = a + 1;
-            double dlon = lons[b] - lons[a];
-            const double dlat = lats[b] - lats[a];
-            double length = 0.0;
-            double azimuth = 0.0;
-            std::int64_t pieces = 1;
-            if (path == "geodesic") {
-                const GeodesicInverse g = wgs84_inverse(lons[a], lats[a], lons[b], lats[b]);
-                azimuth = g.azimuth;
-                length = g.distance;
-                pieces = std::max<std::int64_t>(
-                    1, static_cast<std::int64_t>(std::ceil(length / (step * METRES_PER_DEGREE))));
-            } else if (path != "straight") {
-                if (path == "rhumb") {
-                    dlon = wrap_difference(dlon);
-                }
-                pieces = std::max<std::int64_t>(
-                    1, static_cast<std::int64_t>(
-                           std::ceil(std::max(std::abs(dlon), std::abs(dlat)) / step)));
-            }
-            const double ya = path == "rhumb" ? mercator_y(lats[a]) : 0.0;
-            const double yb = path == "rhumb" ? mercator_y(lats[b]) : 0.0;
+            const PathSegment segment(lons[a], lats[a], lons[b], lats[b], path);
+            const std::int64_t pieces = segment.pieces(step);
             for (std::int64_t k = 0; k < pieces; ++k) {
                 const double f = static_cast<double>(k) / static_cast<double>(pieces);
-                double new_lon = 0.0;
-                double new_lat = 0.0;
-                if (path == "geodesic") {
-                    if (f == 0.0) {
-                        new_lon = lons[a];
-                        new_lat = lats[a];
-                    } else {
-                        const LonLat q = wgs84_forward(lons[a], lats[a], azimuth, length * f);
-                        new_lon = q.lon;
-                        new_lat = q.lat;
-                    }
-                } else if (path == "rhumb") {
-                    new_lon = lons[a] + dlon * f;
-                    new_lat =
-                        f == 0.0
-                            ? lats[a]
-                            : py::degrees(2.0 * std::atan(std::exp(ya + (yb - ya) * f))) - 90.0;
-                } else {
-                    new_lon = lons[a] + dlon * f;
-                    new_lat = lats[a] + dlat * f;
-                }
-                out.lons.push_back(new_lon);
-                out.lats.push_back(new_lat);
+                const std::array<double, 2> point = segment.at(f);
+                out.lons.push_back(point[0]);
+                out.lats.push_back(point[1]);
                 out.heights.push_back(height_at(a) + (height_at(b) - height_at(a)) * f);
                 if (measured) {
                     out.measures.push_back(measures[a] + (measures[b] - measures[a]) * f);

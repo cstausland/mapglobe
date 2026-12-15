@@ -280,7 +280,7 @@ void bind_objects(py::module_& m) {
             [](go::ShapeItem& i, const py::object& shown) {
                 i.shown = numbers_of<2>(shown, "shown");
             },
-            "The measures drawn: (start, end).");
+            "The measures drawn: (start, end). map_outline gives the part they draw.");
 
     py::class_<go::MeshItem>(m, "MeshItem",
                              "Triangles between points, in one colour or one per point.")
@@ -734,7 +734,8 @@ void bind_objects(py::module_& m) {
         },
         py::arg("item"),
         "What a 2D map draws for an object, as rings of [lon, lat, alt]: a shape's own (a "
-        "corridor's bands), a sphere's outline seen from above, a cone's footprint (if it has "
+        "corridor's bands; a track's part in its shown range, cut where the globe cuts it), a "
+        "sphere's outline seen from above, a cone's footprint (if it has "
         "one and it reaches the Earth) or else its outline seen from above, an image's "
         "outline, a 3D grid's footprint (its frame's outer edge; a radar's ground under its "
         "beams). Points, labels, meshes, grids and models: none. Heights on the ground count "

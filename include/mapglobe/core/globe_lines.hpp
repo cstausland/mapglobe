@@ -11,6 +11,7 @@
 #include <mapglobe/core/globe_chunks.hpp>
 #include <mapglobe/core/globe_device.hpp>
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -93,6 +94,31 @@ void cut_segments(Segments& segments, const globe_chunks::MeasureRange& range);
 double wrap_difference(double d);
 /// Mercator y for rhumb lines, clamped at MERCATOR_MAX_LAT.
 double mercator_y(double lat);
+
+/// One segment of a path (PATHS) from a to b as densify_path cuts it: into pieces, and the
+/// points along it. Geodesic: by the distance along the geodesic; rhumb: the longitude
+/// (the short way) and the Mercator y linear; lonlat: the longitude and the latitude
+/// linear. "straight" is not cut (one piece; its points as lonlat's).
+class PathSegment {
+public:
+    PathSegment(double lon_a, double lat_a, double lon_b, double lat_b, const std::string& path);
+    /// How many pieces of at most `step` degrees (geodesic: step x 111 km) it is cut into.
+    std::int64_t pieces(double step) const;
+    /// The point a fraction f (0 to 1) of the way along it: a's own at 0.
+    std::array<double, 2> at(double f) const;
+
+private:
+    enum class Kind { GEODESIC, RHUMB, LONLAT, STRAIGHT };
+    Kind kind_ = Kind::LONLAT;
+    double lon_a_ = 0.0;
+    double lat_a_ = 0.0;
+    double dlon_ = 0.0;
+    double dlat_ = 0.0;
+    double azimuth_ = 0.0; // geodesic
+    double length_ = 0.0;
+    double ya_ = 0.0; // rhumb: Mercator y at a and b
+    double yb_ = 0.0;
+};
 
 struct Densified {
     std::vector<double> lons;

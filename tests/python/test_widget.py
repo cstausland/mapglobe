@@ -441,6 +441,17 @@ class CppWidgetTest(WidgetChecks, unittest.TestCase):
                         lambda: self.globe.set_object_ranges(["track"], [0.0, 1.0], [2.0])):
             with self.assertRaises(ValueError):
                 refused()
+        # A 2D map draws the part the item's own range shows (the scene's is its own)
+        self.assertEqual(track.shown, (-math.inf, math.inf))
+        self.assertEqual(len(impl.map_outline(track)[0]), 3)
+        track.shown = (50.0, 150.0)
+        (part,) = impl.map_outline(track)
+        self.assertEqual(len(part), 3)
+        self.assertAlmostEqual(part[0][0], lon - 0.5, places=9)
+        self.assertEqual(list(part[1]), [lon, lat, 0.0])
+        self.assertAlmostEqual(part[2][0], lon + 0.5, places=9)
+        track.shown = (300.0, 400.0)
+        self.assertEqual(impl.map_outline(track), [])
 
     def test_following(self):
         impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
