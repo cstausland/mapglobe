@@ -85,10 +85,12 @@ jobs:
           name: python-sdist
           path: dist/*.tar.gz
 
+  # The publishing jobs run only when every wheel and the source distribution were built:
+  # a job that GitHub could not start ends as cancelled, which !failure() lets through.
   testpypi:
     name: Publish on TestPyPI
     needs: [wheels, sdist]
-    if: ${{ !cancelled() && !failure() && github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi' }}
+    if: ${{ !cancelled() && needs.wheels.result == 'success' && needs.sdist.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi' }}
     runs-on: ubuntu-24.04
     environment: testpypi
     permissions:
@@ -106,7 +108,7 @@ jobs:
   pypi:
     name: Publish on PyPI
     needs: [wheels, sdist]
-    if: ${{ !cancelled() && !failure() && (github.event_name == 'push' || inputs.target == 'pypi') }}
+    if: ${{ !cancelled() && needs.wheels.result == 'success' && needs.sdist.result == 'success' && (github.event_name == 'push' || inputs.target == 'pypi') }}
     runs-on: ubuntu-24.04
     environment: pypi
     permissions:
