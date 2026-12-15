@@ -43,10 +43,12 @@ a User-Agent that names the application (`set_user_agent`).
 
 `add_object(item, id)` adds an object; the id is what picking, hovering and clicks report,
 and `remove_object_id`, `set_object_visible`, `set_object_z` and `set_object_highlighted`
-take it. The items (`globe_objects.hpp`; in Python, `mapglobe`):
+take it, as do the calls that move objects ([below](#things-that-move)). The items
+(`globe_objects.hpp`; in Python, `mapglobe`):
 
 - `ShapeItem`: a line, a wall down to the ground, a fill (with holes), a prism, or a
-  corridor (`corridor_width`, `corners`);
+  corridor (`corridor_width`, `corners`); a line with `measures` is a track, drawn between
+  two of them;
 - `PointSetItem` and `add_points`: symbols, icons and labels at points, in pixels, up to
   millions of them;
 - `LabelItem`, `MeshItem`, `SphereItem` (spheres and ellipsoids, whole or in parts),
@@ -102,6 +104,54 @@ ring or a sector).
 The demo's *Tests* menu shows a radar's volume scan and an ash cloud
 (`tools/demo_volume.hpp`; the snapshot tool takes `--volumes`), and a larger made-up storm
 in each frame (`--volume-trial`, `--volume-frame lonlat|local|polar`).
+
+## Things that move
+
+MapGlobe keeps no clock: the time is the application's. At each tick of its own timer (or
+as a slider moves) the application says where things are then, and the next frame draws
+them there. The calls are cheap enough for that: they change what the objects' draws are
+given, and build nothing again.
+
+**Poses.** `set_object_pose(id, pose)` moves a `ModelItem`, a `SphereItem`, a `ConeItem` or
+a `LabelItem` and turns it: lon, lat and alt (counted as its `altitude_mode` says),
+heading, pitch and roll in degrees. A cone takes them as its azimuth, elevation and roll; a
+cone aimed at a `target` or along a `direction` keeps its aim and takes only the roll; a
+label only moves. `set_object_poses(ids, poses)` moves many in one call (in Python, arrays
+of lons, lats, alts, headings, pitches and rolls); all are checked first, and none moves if
+one is refused. A pose costs a few microseconds: a thousand objects move in a few
+milliseconds a tick, and the frame after is as fast as one with nothing moving. What depends
+on the place is made again: a cone's footprint, and a label on the terrain is placed on it
+again. The item keeps its pose, so it is where it was moved when it is made again.
+
+**Tracks.** A `ShapeItem` that is an open line (not a corridor) can carry `measures`: a
+value at each point, rising along each line, such as the time each point was passed or the
+distance flown. `shown` (from, to; either may be infinite) draws only the part between those
+values, cut between points too, so that a trail ends at its aircraft. Its wall, when it is
+extruded, is cut the same way, and its dashes stay where they are along the line as the
+range moves. `set_object_range(id, from, to)` and `set_object_ranges(ids, froms, tos)`
+change the range without building the line again (well under a microsecond a track). A
+track's hidden parts are not picked. A track that grows from live data, its points not
+known ahead, is added again with its new points.
+
+**Following.** `follow_object(id, range_m, heading, tilt, turn, duration)` has the camera
+follow a model, a sphere, a cone or a label: at each frame it looks at the object's origin
+from `range_m` metres, with `heading` and `tilt` (degrees; tilt 0 looks straight down),
+from where the object is then, with no lag. Values left out are as the camera sees the
+object now. With `turn` the heading counts from the object's own (a cone's azimuth), so the
+view turns as the object does, as from a chase plane; without it, from north. `duration`
+is the time of the way there, as `fly_to`'s (below 0 chooses one; 0 jumps), and the camera
+lands where the object is by then. While it follows, orbiting (the middle button, shift
+with the left button, the arrows or the wheel) and zooming (the wheel, the right button,
+plus and minus) go round the object; panning, looking around, the arrows alone, a fly-to (a
+double click, the N, U and R keys), `apply_view_state`, Escape and removing the object end
+it. `followed_object()` gives the id followed ("" for none), and `stop_following()` leaves
+the camera where it is.
+
+The demo's *Tests* menu flies six aircraft on loops, each with its trail, a sensor cone
+looking down ahead with its footprint, and a label (`tools/demo_moving.hpp`). The window
+keeps the time: a bar at the bottom plays and pauses, has a slider and a speed, and
+*Follow*; a right click on an aircraft follows it too. The snapshot tool takes `--moving
+SECONDS` and `--follow`.
 
 ## The stars
 

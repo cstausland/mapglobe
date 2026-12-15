@@ -11,7 +11,7 @@
 //       [--stars] [--star-brightness 1] [--time 2026-12-09T23:36:00Z|unix seconds] [--no-sky]
 //       [--terrain] [--heights folder] [--sun-follows-camera] [--night 0.35] [--shading 1]
 //       [--no-shadows] [--shadow-distance 0] [--exaggeration 1] [--volumes] [--volume-trial]
-//       [--volume-frame lonlat|local|polar] [--time-frames 0]
+//       [--volume-frame lonlat|local|polar] [--moving 120] [--follow] [--time-frames 0]
 //
 // Waits until every tile the view asks for is loaded, then saves the frame. With
 // QSG_RHI_PREFER_SOFTWARE_RENDERER=1 it draws on WARP (Direct3D 11 in software).
@@ -25,7 +25,10 @@
 // --exaggeration the vertical exaggeration (1: natural heights).
 // --volumes adds the radar volume and the ash cloud (demo_volume.hpp, VOLUMES_VIEW).
 // --volume-trial adds the made-up 3D grid (demo_volume.hpp) in the frame --volume-frame
-// says (lonlat, local, or polar: as a radar sees it). --time-frames N draws N more
+// says (lonlat, local, or polar: as a radar sees it). --moving S adds the moving aircraft
+// with their trails, sensors and labels as they are S seconds into the play
+// (demo_moving.hpp, MOVING_VIEW), and --follow has the camera follow the first from behind.
+// --time-frames N draws N more
 // frames once everything is loaded and prints the mean time of one, read back (so the GPU's
 // time is in it).
 // --terrain: on the ground of the height sources, those of --heights'
@@ -33,6 +36,7 @@
 // bundled ones, downloaded).
 
 #include "demo_model.hpp"
+#include "demo_moving.hpp"
 #include "demo_objects.hpp"
 #include "demo_picture.hpp"
 #include "demo_volume.hpp"
@@ -44,8 +48,8 @@
 #include <QCommandLineParser>
 #include <QDateTime>
 #include <QElapsedTimer>
-#include <QTimeZone>
 #include <QThread>
+#include <QTimeZone>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
@@ -142,6 +146,8 @@ int main(int argc, char* argv[]) {
     const auto volumes = flag("volumes");
     const auto volume_trial = flag("volume-trial");
     const auto volume_frame = value("volume-frame", "lonlat");
+    const auto moving = value("moving", "");
+    const auto follow_first = flag("follow");
     const auto time_frames = value("time-frames", "0");
     parser.process(app);
     if (parser.positionalArguments().size() != 1) {
@@ -260,6 +266,13 @@ int main(int argc, char* argv[]) {
         view.add_object(mapglobe::demo::trial_volume(parser.value(volume_frame).toStdString()),
                         "volume trial");
     }
+    if (!parser.value(moving).isEmpty()) {
+        const std::string model = mapglobe::demo::demo_aircraft_file();
+        for (const auto& [object_id, item] :
+             mapglobe::demo::moving_objects(model, parser.value(moving).toDouble())) {
+            view.add_object(item, object_id);
+        }
+    }
     const int mode = parser.value(depth_mode) == QLatin1String("clear")
                          ? mapglobe::globe_depth::DEPTH_CLEAR
                          : mapglobe::globe_depth::DEPTH_RANGE;
@@ -277,6 +290,10 @@ int main(int argc, char* argv[]) {
     state.lit = parser.isSet(lit);
     view.apply_view_state(state);
     view.set_tile_edges(parser.isSet(edges));
+    if (parser.isSet(follow_first) && !parser.value(moving).isEmpty()) {
+        view.follow_object(mapglobe::demo::LOOPS[0].name, mapglobe::demo::FOLLOW_RANGE,
+                           mapglobe::demo::FOLLOW_HEADING, mapglobe::demo::FOLLOW_TILT, true, 0.0);
+    }
 
     QImage image = globe.render_image();
     double slowest_ms = 0.0; // of the frames rendered here while loading (core)

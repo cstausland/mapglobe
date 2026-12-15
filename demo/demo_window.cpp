@@ -1,6 +1,7 @@
 #include "demo_window.hpp"
 
 #include "demo_model.hpp"
+#include "demo_moving.hpp"
 #include "demo_objects.hpp"
 #include "demo_picture.hpp"
 #include "demo_volume.hpp"
@@ -9,7 +10,9 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QCheckBox>
 #include <QClipboard>
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFileDialog>
@@ -21,14 +24,17 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QRhiWidget>
+#include <QSlider>
 #include <QStatusBar>
 #include <QTimer>
+#include <QToolBar>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <memory>
 #include <numbers>
 #include <random>
+#include <stdexcept>
 
 namespace mapglobe::demo {
 
@@ -45,6 +51,10 @@ const char* CONTROLS_HELP = R"(Mouse (as in Google Earth)
   Ctrl + left drag: look around from where you are
   Shift + wheel: tilt
   Double click: zoom in on that point; double right click: zoom out
+
+Following an aircraft (Tests: Moving; or right click one)
+  Orbiting and zooming go round it; panning, looking around, the arrows,
+  a double click, N, U, R or Esc stop it
 
 Keys
   Arrows: pan; with Shift: tilt and turn; with Ctrl: look around
@@ -125,6 +135,7 @@ DemoWindow::DemoWindow(const QString& tiles_dir) {
             });
     connect(globe_, &qt::GlobeWidget::viewChanged, this, [this]() { sync_actions(); });
     build_menus();
+    build_playback();
     view().apply_view_state(view_of(15.0, 58.0, 16000000.0, 0.0, 0.0));
     globe_->rhi_widget()->setFocus();
 }
@@ -263,6 +274,9 @@ void DemoWindow::build_menus() {
         connect(volumes->addAction(QString::fromUtf8(text)), &QAction::triggered, this,
                 [this, name]() { add_test_volume(name); });
     }
+    QAction* moving = tests_menu->addAction(QStringLiteral(
+        "Moving: aircraft on loops with trails, sensors and labels (play; follow one)"));
+    connect(moving, &QAction::triggered, this, [this]() { add_test_moving(); });
     QAction* points =
         tests_menu->addAction(QStringLiteral("Points: 100 000 random points on the ground"));
     connect(points, &QAction::triggered, this, [this]() { add_test_points(); });
@@ -299,6 +313,7 @@ void DemoWindow::layers_changed() {
 
 void DemoWindow::sync_actions() {
     attribution_label_->setText(QString::fromStdString(view().attribution()));
+    sync_follow();
     if (lit_action_->isChecked() != view().lighting()) {
         const QSignalBlocker blocker(lit_action_);
         lit_action_->setChecked(view().lighting());
@@ -357,6 +372,107 @@ void DemoWindow::add_test_volume(const std::string& frame) {
         view_of(VOLUME_VIEW[0], VOLUME_VIEW[1], VOLUME_VIEW[2], VOLUME_VIEW[3], VOLUME_VIEW[4]));
 }
 
+void DemoWindow::add_test_moving() {
+    add_tests(moving_objects(demo_aircraft_file(), play_time_));
+    view().apply_view_state(
+        view_of(MOVING_VIEW[0], MOVING_VIEW[1], MOVING_VIEW[2], MOVING_VIEW[3], MOVING_VIEW[4]));
+    playback_->show();
+    set_play_time(play_time_);
+    set_playing(true);
+}
+
+void DemoWindow::build_playback() {
+    playback_ = new QToolBar(QStringLiteral("Playback"), this);
+    playback_->setMovable(false);
+    addToolBar(Qt::BottomToolBarArea, playback_);
+    play_action_ = playback_->addAction(QStringLiteral("Play"));
+    connect(play_action_, &QAction::triggered, this,
+            [this]() { set_playing(!play_timer_->isActive()); });
+    time_slider_ = new QSlider(Qt::Horizontal, playback_);
+    time_slider_->setRange(0, static_cast<int>(PLAY_SECONDS * 10.0));
+    connect(time_slider_, &QSlider::valueChanged, this,
+            [this](int tenths) { set_play_time(tenths / 10.0); });
+    playback_->addWidget(time_slider_);
+    time_label_ = new QLabel(playback_);
+    time_label_->setMinimumWidth(
+        time_label_->fontMetrics().horizontalAdvance(QStringLiteral(" 10:00 / 10:00 ")));
+    time_label_->setAlignment(Qt::AlignCenter);
+    playback_->addWidget(time_label_);
+    speed_box_ = new QComboBox(playback_);
+    for (const int factor : {1, 2, 5, 10, 30}) {
+        speed_box_->addItem(QStringLiteral("%1x").arg(factor), factor);
+    }
+    speed_box_->setCurrentIndex(2);
+    playback_->addWidget(speed_box_);
+    follow_box_ = new QCheckBox(QStringLiteral("Follow"), playback_);
+    follow_box_->setToolTip(QStringLiteral("The camera follows the aircraft last clicked (or the "
+                                           "first) from behind"));
+    connect(follow_box_, &QCheckBox::toggled, this, [this](bool on) {
+        if (!on) {
+            view().stop_following();
+            return;
+        }
+        const std::string chosen = moving_aircraft(highlighted_.toStdString());
+        follow_aircraft(chosen.empty() ? std::string(LOOPS[0].name) : chosen, true);
+    });
+    playback_->addWidget(follow_box_);
+    playback_->hide();
+    play_timer_ = new QTimer(this);
+    play_timer_->setInterval(16);
+    connect(play_timer_, &QTimer::timeout, this, [this]() { play_tick(); });
+}
+
+void DemoWindow::set_playing(bool on) {
+    if (on) {
+        play_clock_.start();
+        play_timer_->start();
+    } else {
+        play_timer_->stop();
+    }
+    play_action_->setText(on ? QStringLiteral("Pause") : QStringLiteral("Play"));
+}
+
+void DemoWindow::play_tick() {
+    const double elapsed = static_cast<double>(play_clock_.restart()) / 1000.0;
+    double t = play_time_ + elapsed * speed_box_->currentData().toDouble();
+    if (t >= PLAY_SECONDS) {
+        t = std::fmod(t, PLAY_SECONDS); // round again, the trails from the start
+    }
+    set_play_time(t);
+}
+
+void DemoWindow::set_play_time(double seconds) {
+    play_time_ = seconds;
+    const MovingState state = moving_state(seconds);
+    try {
+        view().set_object_poses(state.ids, state.poses);
+        view().set_object_ranges(state.trails, state.froms, state.tos);
+    } catch (const std::invalid_argument&) {
+        set_playing(false); // the aircraft were removed
+    }
+    const QSignalBlocker blocker(time_slider_);
+    time_slider_->setValue(static_cast<int>(std::lround(seconds * 10.0)));
+    time_label_->setText(
+        QStringLiteral("%1 / %2").arg(QString::fromStdString(play_clock(seconds)),
+                                      QString::fromStdString(play_clock(PLAY_SECONDS))));
+}
+
+void DemoWindow::follow_aircraft(const std::string& name, bool from_behind) {
+    if (from_behind) {
+        view().follow_object(name, FOLLOW_RANGE, FOLLOW_HEADING, FOLLOW_TILT, true);
+    } else {
+        view().follow_object(name, 6000.0, 0.0, 55.0, false);
+    }
+    sync_follow();
+}
+
+void DemoWindow::sync_follow() {
+    if (follow_box_ != nullptr) {
+        const QSignalBlocker blocker(follow_box_);
+        follow_box_->setChecked(!view().followed_object().empty());
+    }
+}
+
 void DemoWindow::add_tests(
     const std::vector<std::pair<std::string, globe_objects::Item>>& objects) {
     for (const auto& [object_id, item] : objects) {
@@ -413,6 +529,8 @@ void DemoWindow::add_test_points() {
 }
 
 void DemoWindow::remove_test_objects() {
+    set_playing(false);
+    playback_->hide();
     view().remove_lines("test flight path");
     view().remove_points("test points");
     for (const std::string& object_id : test_object_ids_) {
@@ -421,6 +539,7 @@ void DemoWindow::remove_test_objects() {
     test_object_ids_.clear();
     highlighted_.clear();
     view().remove_overlay("legend");
+    sync_follow();
 }
 
 QString DemoWindow::stores_text() {
@@ -621,6 +740,15 @@ void DemoWindow::show_context_menu(const QString& object_id, double lon, double 
     context_menu_ = new QMenu(this);
     if (!object_id.isEmpty()) {
         context_menu_->addAction(object_id)->setEnabled(false);
+    }
+    const std::string aircraft = moving_aircraft(object_id.toStdString());
+    if (!aircraft.empty()) {
+        const QString name = QString::fromStdString(aircraft);
+        connect(context_menu_->addAction(QStringLiteral("Follow %1 from behind").arg(name)),
+                &QAction::triggered, this, [this, aircraft]() { follow_aircraft(aircraft, true); });
+        connect(context_menu_->addAction(QStringLiteral("Follow %1, north up").arg(name)),
+                &QAction::triggered, this,
+                [this, aircraft]() { follow_aircraft(aircraft, false); });
     }
     context_menu_->addAction(QString::fromStdString(qt::format_lon_lat(lon, lat)))
         ->setEnabled(false);

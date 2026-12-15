@@ -13,6 +13,9 @@ widget.
   3D grids seen through as clouds (a radar's volume scan, weather, ash), glTF models,
   corridors, and ready-made outlines (circle, ellipse, sector, annulus).
   They can be picked, dragged by handles and measured with a ruler.
+- **Things that move**: models, spheres, cones and labels moved at each tick of the
+  application's own clock without being built again, tracks drawn up to the moment shown,
+  and the camera following an object.
 - **Two looks**: a flat one, with a map's exact colours, and a lit one, with the sun,
   the atmosphere, shadows, night and the stars of the Yale Bright Star Catalogue.
 - **A height layer without Qt**: the heights of an area or of points from the same

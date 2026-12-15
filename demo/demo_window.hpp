@@ -1,21 +1,28 @@
 // The MapGlobe demo window: the globe with
 // menus for layers, places, test views, test objects and points, a frame rate
-// measurement, and the controls.
+// measurement, and the controls; and a playback bar for the moving aircraft, whose time is
+// the window's own (a timer and a slider), the camera following one.
 
 #pragma once
 
 #include <mapglobe/core/globe_objects.hpp>
 #include <mapglobe/qt/globe_widget.hpp>
 
+#include <QElapsedTimer>
 #include <QMainWindow>
 #include <string>
 #include <utility>
 #include <vector>
 
 class QAction;
+class QCheckBox;
+class QComboBox;
 class QLabel;
 class QMenu;
 class QMessageBox;
+class QSlider;
+class QTimer;
+class QToolBar;
 
 namespace mapglobe::demo {
 
@@ -32,6 +39,8 @@ public:
     /// The volume trial's made-up 3D grid in a frame (lonlat, local or polar), and the view
     /// of it.
     void add_test_volume(const std::string& frame = "lonlat");
+    /// The moving aircraft, with their trails, sensors and labels, playing (Tests menu).
+    void add_test_moving();
     /// Fly to a place of the Go to menu, by its name. Returns false for none of that name.
     bool go_to_place(const QString& name);
     /// The frame rate here: the view swings to the sides and back, without moving. The result
@@ -54,6 +63,16 @@ private:
     QMessageBox* help_box_ = nullptr;
     double menu_lon_ = 0.0;
     double menu_lat_ = 0.0;
+    // The playback of the moving aircraft: the window keeps the time
+    QToolBar* playback_ = nullptr;
+    QAction* play_action_ = nullptr;
+    QSlider* time_slider_ = nullptr;
+    QLabel* time_label_ = nullptr;
+    QComboBox* speed_box_ = nullptr;
+    QCheckBox* follow_box_ = nullptr;
+    QTimer* play_timer_ = nullptr;
+    QElapsedTimer play_clock_;
+    double play_time_ = 0.0; // seconds into the play
 
     qt::GlobeView& view() { return globe_->view(); }
     void build_menus();
@@ -68,6 +87,15 @@ private:
     void add_tests(const std::vector<std::pair<std::string, globe_objects::Item>>& objects);
     void add_test_points();
     void remove_test_objects();
+    void build_playback();
+    void set_playing(bool on);
+    /// The timer's tick: the time on by the time since the last, times the speed.
+    void play_tick();
+    /// Everything moving where it is at this time: poses and trails, in two calls.
+    void set_play_time(double seconds);
+    /// The camera follows an aircraft: from behind, turning with it, or north up.
+    void follow_aircraft(const std::string& name, bool from_behind);
+    void sync_follow();
     QImage legend_image() const;
     void object_clicked(const QString& object_id);
     QString graphics_text();

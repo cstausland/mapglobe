@@ -9,7 +9,7 @@
 | `shaders`, `data` | the shaders' GLSL, and the bundled data: the basemaps' list, Natural Earth's tiles and coastlines, the geoid's grid, the stars, the height sources |
 | `bindings/python` | the Python package: `mapglobe._core` (the objects and the height layer) and `mapglobe.qt._qt` (`GlobeView`), pybind11 modules, with the Python files over them |
 | `demo` | `mapglobe_demo`: the demo window |
-| `tools` | `mapglobe_snapshot`: the globe offscreen to a PNG; `mapglobe_tiles`: the tile store's tools ([tile-store.md](tile-store.md), section 6); `demo_objects.hpp` and `demo_volume.hpp`, the demo's test objects; `check_flat_look.py`; the scripts that made the bundled data; `ci`, for the wheels |
+| `tools` | `mapglobe_snapshot`: the globe offscreen to a PNG; `mapglobe_tiles`: the tile store's tools ([tile-store.md](tile-store.md), section 6); `demo_objects.hpp`, `demo_volume.hpp` and `demo_moving.hpp`, the demo's test objects; `check_flat_look.py`; the scripts that made the bundled data; `ci`, for the wheels |
 | `tests` | doctest tests (`mapglobe_tests`). `case_runner.*` runs the shared cases in `tests/cases`; `calls_*.cpp` list each module's functions. `tests/qt`: `mapglobe_qt_tests`, the Qt layer's tests. `tests/python`: the Python package's tests. `tests/reference`: reference images |
 | `third_party` | nlohmann/json, doctest, earcut.hpp, Clipper2, GeographicLib's geodesic routines, LodePNG, cgltf and SQLite (`third_party/README.md`) |
 
@@ -39,9 +39,11 @@ and points, waits for the tiles and saves the globe's image. The demo also takes
 `--terrain`, `--lit` (the lit look, as *View, Lighting* turns it on), `--place NAME` (a
 place of its *Go to* menu), `--volume-trial` (a made-up 3D grid of a storm, drawn
 see-through), `--volume-frame lonlat|local|polar` (its frame: a lon/lat grid, a local one,
-or as a radar sees it) and `--measure-here SECONDS` (the frame rate where the view is,
-measured that long after the start and written to the log as well). `mapglobe_snapshot`
-takes the two volume options too, and `--volumes` (the demo's radar volume and ash cloud).
+or as a radar sees it), `--moving` (the moving aircraft, playing) and `--measure-here
+SECONDS` (the frame rate where the view is, measured that long after the start and written
+to the log as well). `mapglobe_snapshot` takes the two volume options too, `--volumes` (the
+demo's radar volume and ash cloud), `--moving SECONDS` (the moving aircraft as they are that
+far into the play) and `--follow` (the camera following the first of them).
 
 Options:
 

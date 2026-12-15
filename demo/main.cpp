@@ -1,11 +1,12 @@
 // The MapGlobe demo window: mapglobe_demo [tiles folder] [--terrain] [--lit] [--place NAME]
-// [--volume-trial] [--volume-frame lonlat|local|polar] [--measure-here SECONDS], or
-// mapglobe_demo --check out.png
+// [--volume-trial] [--volume-frame lonlat|local|polar] [--moving] [--measure-here SECONDS],
+// or mapglobe_demo --check out.png
 //
 // The tiles folder holds a basemaps.json (see tools/make_natural_earth_tiles.py). Without
 // one, the bundled Natural Earth base layer is shown. --terrain starts with terrain on, --lit
 // in the lit look, --place at a place of the Go to menu, --volume-trial at the made-up 3D
-// grid (in the frame --volume-frame says, lon/lat when left out); --measure-here measures
+// grid (in the frame --volume-frame says, lon/lat when left out), --moving at the moving
+// aircraft, playing; --measure-here measures
 // the frame rate where the view is, SECONDS after the start (in the browser, the page
 // passes them as the arguments of qtLoad).
 
@@ -30,6 +31,7 @@ int main(int argc, char* argv[]) {
     bool lit = false;
     QString place;
     bool volume_trial = false;
+    bool moving = false;
     std::string volume_frame = "lonlat";
     int measure_after_ms = -1;
     for (int i = 1; i < argc; ++i) {
@@ -40,6 +42,8 @@ int main(int argc, char* argv[]) {
             lit = true;
         } else if (arg == QLatin1String("--volume-trial")) {
             volume_trial = true;
+        } else if (arg == QLatin1String("--moving")) {
+            moving = true;
         } else if (arg == QLatin1String("--volume-frame") && i + 1 < argc) {
             volume_frame = QString::fromLocal8Bit(argv[++i]).toStdString();
         } else if (arg == QLatin1String("--measure-here") && i + 1 < argc) {
@@ -65,6 +69,9 @@ int main(int argc, char* argv[]) {
     }
     if (volume_trial) {
         window.add_test_volume(volume_frame);
+    }
+    if (moving) {
+        window.add_test_moving();
     }
     if (measure_after_ms >= 0) {
         QTimer::singleShot(measure_after_ms, &window,

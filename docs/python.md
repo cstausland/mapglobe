@@ -65,12 +65,52 @@ globe.add_object(mg.Grid3DItem(mg.PolarFrame(15.0, 68.0, range0=125.0, drange=25
 Its `levels` property gives them back as an array. A pick reports the cell's index,
 `(layer × rows + row) × cols + col`.
 
+Things that move ([the guide](guide.md#things-that-move)) are moved by the application,
+which keeps the time: at each tick of its own timer it sets their poses, the part of each
+track shown, and the time of the sun and the stars if it likes (`set_time`). Here a
+sensor's cone flies a track drawn for its last 90 seconds, the camera following it:
+
+```python
+import numpy as np
+from PySide6.QtCore import QElapsedTimer, QTimer
+
+t = np.arange(0.0, 601.0)                        # a place a second for ten minutes
+lons = 16.0 + 0.3 * np.sin(t / 95.0)
+lats = 69.2 + 0.1 * np.sin(t / 47.5)
+headings = np.degrees(np.arctan2(np.gradient(lons) * np.cos(np.radians(lats)),
+                                 np.gradient(lats))) % 360.0
+track = np.column_stack([lons, lats, np.full_like(t, 3000.0)])
+globe.add_object(mg.ShapeItem([track], measures=t, colour="#ff3b30", extrude=True,
+                              wall_colour="#30ff3b30", altitude_mode="msl"), "trail")
+globe.add_object(mg.ConeItem(lons[0], lats[0], 3000.0, range=8000.0, elevation=-40.0,
+                             footprint=True, altitude_mode="msl"), "sensor")
+globe.follow_object("sensor", 6000.0, tilt=65.0, turn=True)
+
+clock = QElapsedTimer()
+clock.start()
+
+def tick():
+    now = clock.elapsed() / 1000.0 * 10.0 % 600.0  # the application's time, 10 times as fast
+    k = int(now)
+    globe.set_object_pose("sensor", np.interp(now, t, lons), np.interp(now, t, lats), 3000.0,
+                          heading=headings[k], pitch=-40.0)
+    globe.set_object_range("trail", now - 90.0, now)   # the last 90 seconds
+
+timer = QTimer()
+timer.timeout.connect(tick)
+timer.start(16)
+```
+
+For many objects, `set_object_poses(ids, lons, lats, alts, headings, pitches, rolls)` and
+`set_object_ranges(ids, starts, ends)` take arrays, one value for each object, in one call.
+
 `GlobeWidget`'s signals are named as a 2D map widget's often are: `statusChanged`,
 `viewChanged`, `objectClicked`, `objectHovered`, `emptyClicked`, `doubleClicked`,
 `contextMenuRequested`, `pointClicked`, `pointHovered`, `handleDragged`,
 `handleReleased`, `handleClicked`, `rulerChanged` and more. Its methods are those of
-[the guide](guide.md): layers, objects, handles and the ruler, the camera (`fly_to`,
-`zoom_to_bbox`, `view_state`), the lit look, the stars, terrain, and `save_image`.
+[the guide](guide.md): layers, objects and moving them, handles and the ruler, the camera
+(`fly_to`, `zoom_to_bbox`, `view_state`, `follow_object`), the lit look, the stars,
+terrain, and `save_image`.
 
 The terrain: `set_terrain(True)` takes the heights from the bundled `heights.json` (AWS's
 Terrarium tiles, downloaded as needed), or from the sources given to

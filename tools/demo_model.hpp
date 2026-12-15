@@ -1,10 +1,15 @@
-// A model for the demo's model copies (demo_objects.hpp, model_objects): a launcher on
-// tracks, written as a .glb (gltf_writer.hpp) into the temporary folder when first asked
-// for, so that no model file need be kept with the code. Shared by the C++ demo and the
-// snapshot tool. Its body is textured (a PNG drawn here); its turret and its rail are named
-// nodes that can be turned ("turret", "rail"); its canopy is seen through (blend); its lamp
-// glows (emissive); its flag is one sheet seen from both sides (double-sided). It is about
-// 6 m wide and 10 m long, its front (glTF's +Z) where the rail points.
+// The demo's models, written as .glb files (gltf_writer.hpp) into the temporary folder when
+// first asked for, so that no model file need be kept with the code. Shared by the C++ demo
+// and the snapshot tool.
+//
+// demo_model_file, for the model copies (demo_objects.hpp, model_objects): a launcher on
+// tracks. Its body is textured (a PNG drawn here); its turret and its rail are named nodes
+// that can be turned ("turret", "rail"); its canopy is seen through (blend); its lamp glows
+// (emissive); its flag is one sheet seen from both sides (double-sided). It is about 6 m
+// wide and 10 m long, its front (glTF's +Z) where the rail points.
+//
+// demo_aircraft_file, for the moving aircraft (demo_moving.hpp): a white aircraft, to be
+// tinted, 15 m long and 17 m across its wings, its nose at +Z, its canopy seen through.
 
 #pragma once
 
@@ -55,6 +60,20 @@ inline std::vector<std::uint8_t> demo_model_texture() {
     buffer.open(QIODevice::WriteOnly);
     image.save(&buffer, "PNG");
     return {bytes.begin(), bytes.end()};
+}
+
+/// A model written into the temporary folder as name (a .glb): its path, or empty if it
+/// could not be saved.
+inline std::string written_model(const gltf_writer::Model& model, const char* name) {
+    const std::vector<std::uint8_t> bytes = gltf_writer::glb(model);
+    const QString file = QDir::temp().filePath(QString::fromLatin1(name));
+    QFile out(file);
+    if (out.open(QIODevice::WriteOnly) &&
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size())) ==
+            static_cast<qint64>(bytes.size())) {
+        return file.toStdString();
+    }
+    return {};
 }
 
 /// The model's file (a .glb), written the first time; empty if it could not be saved.
@@ -115,14 +134,44 @@ inline std::string demo_model_file() {
                node("flag", 6, {0.0, 0.0, 0.0})};
     m.roots = {0};
 
-    const std::vector<std::uint8_t> bytes = gw::glb(m);
-    const QString file = QDir::temp().filePath(QStringLiteral("mapglobe-demo-launcher.glb"));
-    QFile out(file);
-    if (out.open(QIODevice::WriteOnly) &&
-        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size())) ==
-            static_cast<qint64>(bytes.size())) {
-        path = file.toStdString();
+    path = written_model(m, "mapglobe-demo-launcher.glb");
+    return path;
+}
+
+/// The aircraft's file (a .glb), written the first time; empty if it could not be saved.
+inline std::string demo_aircraft_file() {
+    static std::string path;
+    if (!path.empty()) {
+        return path;
     }
+    namespace gw = gltf_writer;
+    gw::Model m;
+    gw::Material paint; // white: the tint gives each aircraft its colour
+    paint.base_colour = {0.95, 0.95, 0.95, 1.0};
+    gw::Material dark;
+    dark.base_colour = {0.25, 0.25, 0.28, 1.0};
+    gw::Material glass;
+    glass.base_colour = {0.3, 0.45, 0.6, 0.55};
+    glass.alpha_mode = "BLEND";
+    m.materials = {paint, dark, glass};
+    m.meshes.push_back(gw::cylinder(0.9f, 15.0f, 20, 0));                     // the fuselage
+    m.meshes.push_back(gw::box({17.0f, 0.25f, 2.6f}, {0.0f, 0.0f, 0.0f}, 0)); // the wings
+    m.meshes.push_back(gw::box({6.0f, 0.2f, 1.4f}, {0.0f, 0.0f, 0.0f}, 0));   // the tail
+    m.meshes.push_back(gw::box({0.2f, 2.6f, 1.8f}, {0.0f, 1.3f, 0.0f}, 1));   // the fin
+    m.meshes.push_back(gw::box({0.9f, 0.6f, 2.2f}, {0.0f, 0.3f, 0.0f}, 2));   // the canopy
+    const auto node = [](const char* name, int mesh, std::array<double, 3> at) {
+        gw::Node n;
+        n.name = name;
+        n.mesh = mesh;
+        n.translation = at;
+        return n;
+    };
+    m.nodes = {node("aircraft", -1, {0.0, 0.0, 0.0}), node("fuselage", 0, {0.0, 0.0, -7.5}),
+               node("wings", 1, {0.0, 0.0, 0.8}),     node("tail", 2, {0.0, 0.3, -6.5}),
+               node("fin", 3, {0.0, 0.5, -6.6}),      node("canopy", 4, {0.0, 0.7, 4.2})};
+    m.nodes[0].children = {1, 2, 3, 4, 5};
+    m.roots = {0};
+    path = written_model(m, "mapglobe-demo-aircraft.glb");
     return path;
 }
 
