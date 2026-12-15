@@ -271,6 +271,12 @@ public:
     void set_object_z(const std::string& object_id, double z);
     /// A halo under the object's lines and points, like the 2D selection halo.
     void set_object_highlighted(const std::string& object_id, bool on);
+    /// Move a model, a sphere, a cone or a label without building it again
+    /// (GlobeScene::set_object_pose). Throws std::invalid_argument as it does.
+    void set_object_pose(const std::string& object_id, const globe_objects::Pose& pose);
+    /// Many at once, poses[i] for object_ids[i]; none moves if one is refused.
+    void set_object_poses(std::span<const std::string> object_ids,
+                          std::span<const globe_objects::Pose> poses);
     std::vector<std::string> object_ids() const;
     /// The object under a point (logical pixels), as last drawn: (id, point number or -1).
     std::pair<std::string, long long> object_at(double x, double y) const;

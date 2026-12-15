@@ -4,6 +4,10 @@
 // made relative to the eye, as in line.vert. Meshes on the ground are pulled towards the
 // eye like ground lines. The layout of the vertices and the Draw block is in
 // GlobeDevice.py.
+//
+// A part moved as a whole after it was built (an object given a new pose) keeps its
+// vertices: its row's view is turned and its eye taken back by the motion, so `relative`
+// and the normals are in the frame it was built in, and `turn` brings them to ECEF.
 
 layout(location = 0) in vec3 position_high;
 layout(location = 1) in vec3 position_low;
@@ -41,7 +45,15 @@ layout(std140, binding = 1) uniform Draw {
     vec4 earth;           // the Earth's centre in view space; w: on the ground (0/1)
     vec4 eye_high;        // the eye, ECEF, split like the points
     vec4 eye_low;
+    vec4 turn;            // a moved part's turn, a quaternion (x, y, z, w); 0: not turned
 } draw;
+
+// A vector turned by the quaternion (unchanged, to the bit, by a turn of 0).
+vec3 turned(vec3 v)
+{
+    vec3 q = draw.turn.xyz;
+    return v + 2.0 * cross(q, cross(q, v) + draw.turn.w * v);
+}
 
 void main()
 {
@@ -53,8 +65,9 @@ void main()
         p.xyz *= 1.0 - draw.extra.x;      // towards the eye in depth only
     gl_Position = draw.projection * p;
     v_color = color * draw.tint;
-    v_normal = normal;
+    v_normal = turned(normal);
     v_w = gl_Position.w;
-    v_up = normalize(frame.eye_high.xyz + relative);
-    v_view = relative;
+    vec3 from_eye = turned(relative);
+    v_up = normalize(frame.eye_high.xyz + from_eye);
+    v_view = from_eye;
 }

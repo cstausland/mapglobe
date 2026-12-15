@@ -520,7 +520,11 @@ void LineSets::build_draws(gd::RenderDevice& device, const globe_camera::GlobeCa
         // Dashes: metres to pixels at the chunk's nearest distance, the same in every slice.
         const std::vector<double> distances =
             chunk_distances(*line_set, c.index, eye, camera.height);
-        std::vector<gd::Row> block(c.index.size(), common);
+        gd::Row placed = common;
+        if (line_set->motion) {
+            gc::put_motion(placed, camera.view_rotation(), eye, *line_set->motion);
+        }
+        std::vector<gd::Row> block(c.index.size(), placed);
         for (std::size_t k = 0; k < c.index.size(); ++k) {
             gd::Row& row = block[k];
             const double nearest = std::max(distances[k], globe_depth::MIN_NEAR);

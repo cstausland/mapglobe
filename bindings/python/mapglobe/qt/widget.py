@@ -366,6 +366,21 @@ class GlobeWidget(QWidget):
     def set_object_highlighted(self, object_id, on):
         self.globe.set_object_highlighted(object_id, on)
 
+    def set_object_pose(self, object_id, lon, lat, alt=0.0, heading=0.0, pitch=0.0, roll=0.0):
+        """Move a ModelItem, SphereItem, ConeItem or LabelItem to a new place and turn it
+        (a cone's heading and pitch are its azimuth and elevation; a label only moves),
+        without building it again: cheap enough to do for many objects at each tick of a
+        playback. alt counts as the item's altitude_mode says. ValueError for an unknown
+        id, another kind of object, or a value that is not a number."""
+        self.globe.set_object_pose(object_id, lon, lat, alt, heading, pitch, roll)
+
+    def set_object_poses(self, object_ids, lons, lats, alts=None, headings=None, pitches=None,
+                         rolls=None):
+        """set_object_pose for many objects in one call: a list of ids and arrays (NumPy or
+        lists) of one value for each; those left out are 0. None moves if one is
+        refused."""
+        self.globe.set_object_poses(list(object_ids), lons, lats, alts, headings, pitches, rolls)
+
     def object_ids(self):
         return self.globe.object_ids()
 

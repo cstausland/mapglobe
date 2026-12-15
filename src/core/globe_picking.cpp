@@ -144,7 +144,8 @@ std::optional<PickResult> pick_points(const globe_camera::GlobeCamera& camera,
         const double cy = quad->cy / ratio;
         for (std::size_t i : c.index) {
             const globe_chunks::Chunk& chunk = *point_set->chunks[i];
-            const std::vector<Vec3> points = globe_points::point_positions(chunk.instances);
+            std::vector<Vec3> points = globe_points::point_positions(chunk.instances);
+            point_set->place(points);
             const Projected s = project(camera, points);
             const std::vector<bool> behind = behind_the_earth(camera, points);
             for (std::size_t k = 0; k < points.size(); ++k) {
@@ -183,10 +184,12 @@ std::optional<PickResult> pick_lines(const globe_camera::GlobeCamera& camera,
                 continue;
             }
             // Without the blank instances at both ends.
-            const globe_lines::Segments seg =
+            globe_lines::Segments seg =
                 globe_lines::segment_points(std::span<const float>(instances).subspan(
                     globe_device::LINE_INSTANCE_FLOATS,
                     (rows - 2) * globe_device::LINE_INSTANCE_FLOATS));
+            line_set->place(seg.starts);
+            line_set->place(seg.ends);
             pick_segments(camera, seg, line_set->owner, tolerance, x, y, terrain, best, best_key);
         }
     }
@@ -283,7 +286,8 @@ std::optional<PickResult> pick_meshes(const globe_camera::GlobeCamera& camera,
         }
         for (std::size_t i : c.index) {
             const globe_meshes::MeshChunk& chunk = part->mesh_chunk(i);
-            const std::vector<Vec3> points = chunk.positions();
+            std::vector<Vec3> points = chunk.positions();
+            part->place(points);
             std::vector<Vec3> pa;
             std::vector<Vec3> pb;
             std::vector<Vec3> pc;

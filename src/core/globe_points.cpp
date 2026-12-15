@@ -205,6 +205,10 @@ void PointSets::build_draws(gd::RenderDevice& device, const globe_camera::GlobeC
         const Quad q = *point_set->quad(ratio);
         const std::array<double, 4> uv = atlas.uv_rect(image);
         gd::Row row = common;
+        if (point_set->motion) {
+            // Moved without a turn (billboard.vert's horizon test takes its vectors as ECEF)
+            gc::put_motion(row, camera.view_rotation(), eye, *point_set->motion);
+        }
         for (int j = 0; j < 4; ++j) {
             row[36 + j] = uv[j];
         }

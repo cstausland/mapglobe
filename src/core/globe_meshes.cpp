@@ -24,6 +24,17 @@ std::vector<std::uint8_t> index_bytes(const std::vector<std::uint32_t>& indices)
     return out;
 }
 
+/// A moved part's row: put_motion's view and eye, and the turn as a quaternion (56..59)
+/// for mesh.vert's normals and its vectors from the eye (0 there: not turned).
+void put_turn(gd::Row& row, const Mat3& view, Vec3 eye, const Motion& motion) {
+    gc::put_motion(row, view, eye, motion);
+    const Quaternion q = quaternion_of(motion.turn);
+    row[56] = q.x;
+    row[57] = q.y;
+    row[58] = q.z;
+    row[59] = q.w;
+}
+
 } // namespace
 
 std::vector<Vec3> vertex_normals(std::span<const Vec3> points,
@@ -230,6 +241,9 @@ void MeshSets::build_draws(gd::RenderDevice& device, const globe_camera::GlobeCa
         }
         last_draw_count += static_cast<int>(draws.size());
         gd::Row row = common;
+        if (part->motion) {
+            put_turn(row, camera.view_rotation(), eye, *part->motion);
+        }
         row[36] = part->lit ? 1.0 : 0.0;
         row[47] = part->ground ? 1.0 : 0.0;
         if (layer == LAYER_TRANSLUCENT && part->closed) {
@@ -263,7 +277,8 @@ std::vector<globe_shadows::Caster> MeshSets::shadow_casters() const {
                             chunk.index_count, 0, 0, 0},
                            part->centres[i],
                            part->radii[i],
-                           {}});
+                           {},
+                           part->motion});
         }
     }
     return out;

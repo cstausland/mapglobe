@@ -429,4 +429,49 @@ globe_grids3d::Volume volume_of(const Grid3DItem& item,
 /// (volume_of draws it exaggerated).
 Item scaled(const Item& item, double factor);
 
+// ----------------------------------------------------------------- poses
+
+/// Where an object stands and how it is turned (GlobeScene::set_object_pose): lon, lat
+/// (degrees) and alt (metres, counted as the item's altitude_mode says), heading, pitch and
+/// roll (degrees: a cone's azimuth, elevation and roll; a cone aimed at a target or along a
+/// direction keeps its aim and takes only the roll; a label only moves).
+struct Pose {
+    double lon = 0.0;
+    double lat = 0.0;
+    double alt = 0.0;
+    double heading = 0.0;
+    double pitch = 0.0;
+    double roll = 0.0;
+};
+
+/// The item's heights are all 0: it lies on the ground as it would without the vertical
+/// exaggeration (a label at 0 is drawn on the ground).
+bool heights_all_zero(const Item& item);
+/// The item has a pose: a model, a sphere (or an ellipsoid), a cone or a label.
+bool has_pose(const Item& item);
+/// The item at a pose, the rest of it as it was. Throws std::invalid_argument for an item
+/// without a pose (has_pose), and for a pose whose values are not numbers or whose latitude
+/// is beyond -90 to 90.
+Item with_pose(const Item& item, const Pose& pose);
+
+/// Where an object with a pose stands as drawn: its frame (its origin, and its axes turned
+/// as the item says; a label's are ECEF's own, as it only moves), its origin's height above
+/// the ellipsoid, and a cone's ground level under its apex.
+struct Placement {
+    globe_volumes::Frame frame;
+    double height = 0.0;
+    double level = 0.0;
+};
+/// store: as for build_parts, which places the item the same way. Nothing for an item
+/// without a pose.
+std::optional<Placement> placement_of(const Item& item,
+                                      const globe_terrain::HeightStore* store = nullptr);
+/// The motion from where an object was built to where it stands now.
+Motion motion_between(const Placement& built, const Placement& now);
+/// A cone's footprint parts (roles "footprint fill" and "footprint line"), as build_parts
+/// makes them: none without a footprint, or where it misses the Earth.
+std::vector<Part> footprint_parts(const ConeItem& cone, const std::string& object_id,
+                                  double floor = 0.0,
+                                  const globe_terrain::HeightStore* store = nullptr);
+
 } // namespace mapglobe::globe_objects

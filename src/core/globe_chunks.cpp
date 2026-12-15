@@ -98,6 +98,11 @@ ChunkedSet::ChunkedSet(SetId id) : set_id(std::move(id)) {
 
 void ChunkedSet::finish() {
     const double nan = std::numeric_limits<double>::quiet_NaN();
+    if (motion) {
+        motion.reset();
+        low = built_low_;
+        high = built_high_;
+    }
     centres.clear();
     radii.clear();
     horizons.clear();
@@ -105,6 +110,67 @@ void ChunkedSet::finish() {
         centres.push_back(chunk->centre);
         radii.push_back(chunk->radius);
         horizons.push_back(chunk->horizon ? *chunk->horizon : Vec3{nan, nan, nan});
+    }
+}
+
+void ChunkedSet::set_motion(const std::optional<Motion>& moved) {
+    if (!motion) {
+        built_centres_ = centres;
+        built_horizons_ = horizons;
+        built_low_ = low;
+        built_high_ = high;
+    }
+    motion = moved;
+    if (!motion) {
+        centres = built_centres_;
+        horizons = built_horizons_;
+        low = built_low_;
+        high = built_high_;
+        return;
+    }
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    low = std::numeric_limits<double>::infinity();
+    high = -low;
+    for (std::size_t i = 0; i < centres.size(); ++i) {
+        const Vec3 c = motion->apply(built_centres_[i]);
+        const double r = radii[i];
+        centres[i] = c;
+        // The horizon point of the cube round the sphere, which holds it
+        std::vector<Vec3> corners;
+        for (int k = 0; k < 8; ++k) {
+            corners.push_back(c + Vec3{k & 1 ? r : -r, k & 2 ? r : -r, k & 4 ? r : -r});
+        }
+        const std::optional<Vec3> h = gm::horizon_culling_point(corners, c);
+        horizons[i] = h ? *h : Vec3{nan, nan, nan};
+        const double height = gm::ecef_to_geodetic_scalar(c.x, c.y, c.z).height;
+        low = std::min(low, height - r);
+        high = std::max(high, height + r);
+    }
+    if (centres.empty()) {
+        low = high = 0.0;
+    }
+}
+
+void ChunkedSet::place(std::vector<Vec3>& points) const {
+    if (motion) {
+        for (Vec3& p : points) {
+            p = motion->apply(p);
+        }
+    }
+}
+
+void put_motion(gd::Row& row, const Mat3& view, Vec3 eye, const Motion& motion) {
+    const Mat3 turned = view * motion.turn;
+    for (int c = 0; c < 3; ++c) {
+        for (int r = 0; r < 3; ++r) {
+            row[static_cast<std::size_t>(c * 4 + r)] = turned.m[r][c]; // column-major
+        }
+    }
+    const Vec3 points[1] = {motion.back(eye)};
+    const HighLow hl = split_high_low(points);
+    for (int k = 0; k < 3; ++k) {
+        row[static_cast<std::size_t>(48 + k)] = hl.high[0][static_cast<std::size_t>(k)];
+        row[static_cast<std::size_t>(52 + k)] = hl.low[0][static_cast<std::size_t>(k)];
     }
 }
 

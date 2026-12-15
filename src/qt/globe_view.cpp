@@ -711,6 +711,15 @@ void GlobeView::set_object_highlighted(const std::string& object_id, bool on) {
     scene_->set_object_highlighted(object_id, on);
 }
 
+void GlobeView::set_object_pose(const std::string& object_id, const globe_objects::Pose& pose) {
+    scene_->set_object_pose(object_id, pose);
+}
+
+void GlobeView::set_object_poses(std::span<const std::string> object_ids,
+                                 std::span<const globe_objects::Pose> poses) {
+    scene_->set_object_poses(object_ids, poses);
+}
+
 std::vector<std::string> GlobeView::object_ids() const {
     return scene_->object_ids();
 }

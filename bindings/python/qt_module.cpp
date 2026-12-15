@@ -272,6 +272,48 @@ PYBIND11_MODULE(_qt, m) {
         .def("set_object_visible", &mq::GlobeView::set_object_visible)
         .def("set_object_z", &mq::GlobeView::set_object_z)
         .def("set_object_highlighted", &mq::GlobeView::set_object_highlighted)
+        .def(
+            "set_object_pose",
+            [](mq::GlobeView& v, const std::string& object_id, double lon, double lat, double alt,
+               double heading, double pitch, double roll) {
+                v.set_object_pose(object_id, {lon, lat, alt, heading, pitch, roll});
+            },
+            py::arg("object_id"), py::arg("lon"), py::arg("lat"), py::arg("alt") = 0.0,
+            py::arg("heading") = 0.0, py::arg("pitch") = 0.0, py::arg("roll") = 0.0)
+        .def(
+            "set_object_poses",
+            [](mq::GlobeView& v, const std::vector<std::string>& object_ids, const Doubles& lons,
+               const Doubles& lats, const std::optional<Doubles>& alts,
+               const std::optional<Doubles>& headings, const std::optional<Doubles>& pitches,
+               const std::optional<Doubles>& rolls) {
+                const auto n = static_cast<py::ssize_t>(object_ids.size());
+                const auto one_each = [&](const std::optional<Doubles>& values) {
+                    if (values && (values->ndim() != 1 || values->shape(0) != n)) {
+                        throw std::invalid_argument(
+                            "set_object_poses needs one value for each object");
+                    }
+                    return values ? values->data() : nullptr;
+                };
+                const double* lon = one_each(lons);
+                const double* lat = one_each(lats);
+                const double* alt = one_each(alts);
+                const double* heading = one_each(headings);
+                const double* pitch = one_each(pitches);
+                const double* roll = one_each(rolls);
+                std::vector<go::Pose> poses(object_ids.size());
+                for (std::size_t i = 0; i < poses.size(); ++i) {
+                    poses[i] = {lon[i],
+                                lat[i],
+                                alt ? alt[i] : 0.0,
+                                heading ? heading[i] : 0.0,
+                                pitch ? pitch[i] : 0.0,
+                                roll ? roll[i] : 0.0};
+                }
+                v.set_object_poses(object_ids, poses);
+            },
+            py::arg("object_ids"), py::arg("lons"), py::arg("lats"), py::arg("alts") = py::none(),
+            py::arg("headings") = py::none(), py::arg("pitches") = py::none(),
+            py::arg("rolls") = py::none())
         .def("object_ids", &mq::GlobeView::object_ids)
         .def("object_at", &mq::GlobeView::object_at)
         .def("set_tile_download_enabled", &mq::GlobeView::set_tile_download_enabled)

@@ -123,6 +123,9 @@ struct SceneObject {
     // follows_sea): made again when they change
     bool follows_ground = false;
     bool follows_sea = false;
+    // Where its parts were built, for an object with a pose (set_object_pose moves them
+    // from there)
+    std::optional<globe_objects::Placement> built;
 };
 
 /// A view to apply: what is left out keeps its value.
@@ -314,6 +317,19 @@ public:
     void remove_object_id(const std::string& object_id);
     void set_object_visible(const std::string& object_id, bool on);
     void set_object_highlighted(const std::string& object_id, bool on);
+    /// Move an object with a pose (globe_objects::has_pose: a model, a sphere, a cone, a
+    /// label) to a new one, without building it again: its parts are moved as a whole (a
+    /// model's copy stands somewhere else, the others are drawn moved), and only what
+    /// depends on the place is made again (a cone's footprint; a label on the terrain is
+    /// placed on it again). Its item takes the pose, so it keeps it when it is made again.
+    /// An object whose heights become all 0, or stop being so, is made again. Throws
+    /// std::invalid_argument for an unknown id, an object without a pose, or a pose that is
+    /// not one (globe_objects::with_pose).
+    void set_object_pose(const std::string& object_id, const globe_objects::Pose& pose);
+    /// Many objects, poses[i] for object_ids[i]. All are checked first: none moves if one
+    /// is refused.
+    void set_object_poses(std::span<const std::string> object_ids,
+                          std::span<const globe_objects::Pose> poses);
     std::vector<std::string> object_ids() const;
     void remove_parts(SceneObject& entry);
 
@@ -536,6 +552,7 @@ public:
 private:
     SceneListener default_listener_;
     globe_chunks::ChunkedSets& sets_of(globe_objects::PartKind kind);
+    void move_object(const std::string& object_id, SceneObject& entry, globe_objects::Item item);
 };
 
 } // namespace mapglobe::globe_scene

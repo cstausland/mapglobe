@@ -212,6 +212,23 @@ globe_device::RenderPass shadow_pass(const Plan& plan, int target, Vec3 eye,
                 put_matrix(row, 0, projection * light * from_origin);
             } else {
                 row = mesh_row;
+                if (const std::optional<Motion>& m = casters[i].motion) {
+                    // Moved as a whole: the light's view turned by it, the eye taken back
+                    Mat4 turned = Mat4::identity();
+                    const Mat3 turn = plan.light * m->turn;
+                    for (int a = 0; a < 3; ++a) {
+                        for (int b = 0; b < 3; ++b) {
+                            turned.m[a][b] = turn.m[a][b];
+                        }
+                    }
+                    put_matrix(row, 0, turned);
+                    const Vec3 back = m->back(eye);
+                    for (int k = 0; k < 3; ++k) {
+                        const float high = static_cast<float>(back[k]);
+                        row[static_cast<std::size_t>(48 + k)] = high;
+                        row[static_cast<std::size_t>(52 + k)] = back[k] - static_cast<double>(high);
+                    }
+                }
                 put_matrix(row, 16, projection);
             }
             draws.push_back(casters[i].draw);

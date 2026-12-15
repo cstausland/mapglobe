@@ -273,6 +273,7 @@ void GlobeScene::add_object(const go::Item& item, const std::string& object_id) 
         kind.add(part.set);
         entry.parts.emplace_back(&kind, part.set);
     }
+    entry.built = go::placement_of(item, &heights);
     if (old == objects.end()) {
         object_order.push_back(object_id);
     }
@@ -325,6 +326,90 @@ void GlobeScene::set_object_highlighted(const std::string& object_id, bool on) {
             part->highlighted = on;
         }
         host.request_redraw();
+    }
+}
+
+void GlobeScene::set_object_pose(const std::string& object_id, const go::Pose& pose) {
+    const std::string ids[1] = {object_id};
+    const go::Pose poses[1] = {pose};
+    set_object_poses(ids, poses);
+}
+
+void GlobeScene::set_object_poses(std::span<const std::string> object_ids,
+                                  std::span<const go::Pose> poses) {
+    if (object_ids.size() != poses.size()) {
+        throw std::invalid_argument("set_object_poses needs one pose for each object");
+    }
+    std::vector<std::pair<std::unordered_map<std::string, SceneObject>::iterator, go::Item>> due;
+    due.reserve(object_ids.size());
+    for (std::size_t i = 0; i < object_ids.size(); ++i) {
+        const auto it = objects.find(object_ids[i]);
+        if (it == objects.end()) {
+            throw std::invalid_argument("there is no object " + object_ids[i]);
+        }
+        due.emplace_back(it, go::with_pose(it->second.item, poses[i]));
+    }
+    for (auto& [it, item] : due) {
+        move_object(it->first, it->second, std::move(item));
+    }
+    if (!due.empty()) {
+        host.request_redraw();
+    }
+}
+
+void GlobeScene::move_object(const std::string& object_id, SceneObject& entry, go::Item item) {
+    if (!entry.built || go::heights_all_zero(item) != go::heights_all_zero(entry.item)) {
+        add_object(item, object_id); // on the ground now, or no longer: made again
+        return;
+    }
+    const go::Placement now = *go::placement_of(item, &heights);
+    const Motion motion = go::motion_between(*entry.built, now);
+    entry.item = std::move(item);
+    const bool terrain = heights.layer() != nullptr;
+    bool footprint = false;
+    for (auto& [kind, part] : entry.parts) {
+        if (kind == &models) {
+            static_cast<globe_models::ModelPart&>(*part).move_to(now.frame, now.height);
+        } else if (part->set_id.second.rfind("footprint ", 0) == 0) {
+            footprint = true; // made again below
+        } else if (kind == &points) {
+            // A label: its point where it is now (follow_ground places it from there)
+            auto& label = static_cast<globe_points::PointSet&>(*part);
+            const auto& at = std::get<go::LabelItem>(entry.item);
+            label.lons.assign(1, at.lon);
+            label.lats.assign(1, at.lat);
+            label.heights.assign(1, now.height);
+            if (label.ground && (terrain || label.on_terrain)) {
+                // On the terrain: placed on it again at the next frame
+                label.ground_signatures.assign(label.chunks.size(), ~std::uint64_t{0});
+                label.set_motion(std::nullopt);
+            } else {
+                label.set_motion(motion);
+            }
+        } else {
+            part->set_motion(motion);
+        }
+    }
+    if (footprint) {
+        std::vector<std::pair<gc::ChunkedSets*, std::shared_ptr<gc::ChunkedSet>>> kept;
+        for (auto& [kind, part] : entry.parts) {
+            if (part->set_id.second.rfind("footprint ", 0) == 0) {
+                kind->remove(part->set_id);
+            } else {
+                kept.emplace_back(kind, part);
+            }
+        }
+        entry.parts = std::move(kept);
+        const auto& cone = std::get<go::ConeItem>(entry.item);
+        for (go::Part& part : go::footprint_parts(cone, object_id, ground_floor, &heights)) {
+            part.set->z = entry.z;
+            part.set->owner = object_id;
+            part.set->visible = entry.visible;
+            part.set->highlighted = entry.highlighted;
+            gc::ChunkedSets& kind = sets_of(part.kind);
+            kind.add(part.set);
+            entry.parts.emplace_back(&kind, part.set);
+        }
     }
 }
 

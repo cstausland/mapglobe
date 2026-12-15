@@ -770,6 +770,20 @@ void ModelPart::place(std::shared_ptr<const ModelAsset> model) {
         radius = std::max(radius, norm(axes * corner));
     }
     drawing = drawing_nodes(*asset);
+    make_rows();
+}
+
+void ModelPart::move_to(const globe_volumes::Frame& frame, double height_) {
+    origin = frame.origin;
+    axes = model_axes(frame, scale);
+    height = height_;
+    ++poses;
+    if (asset) {
+        make_rows(); // the radius stays: the axes turn and scale as before
+    }
+}
+
+void ModelPart::make_rows() {
     rows.assign(drawing.size() * gd::MODEL_INSTANCE_FLOATS, 0.0f);
     const gc::HighLow hl = gc::split_high_low(std::span<const Vec3>(&origin, 1));
     const double largest = largest_factor();
@@ -1102,9 +1116,10 @@ void ModelSets::prepare(gd::RenderDevice& device, const globe_camera::GlobeCamer
     for (auto& [key, parts] : chosen) {
         const ModelFile& entry = *files.at(key.first);
         ModelGroup& group = groups[key];
-        std::vector<std::uint64_t> serials;
+        std::vector<std::uint64_t> serials; // and how often each was given a pose
         for (const ModelPart* p : parts) {
             serials.push_back(p->serial);
+            serials.push_back(p->poses);
         }
         if (serials != group.serials || group.generation != entry.generation ||
             group.buffers.empty()) {
@@ -1239,7 +1254,8 @@ std::vector<globe_shadows::Caster> ModelSets::shadow_casters() const {
                       static_cast<int>(primitive.indices.size()), 0, group.buffers[n], group.count},
                      group.centre,
                      group.radius,
-                     {}});
+                     {},
+                     std::nullopt});
             }
         }
     }

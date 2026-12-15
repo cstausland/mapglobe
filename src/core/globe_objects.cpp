@@ -271,6 +271,7 @@ std::vector<double> based(std::span<const double> lons, std::span<const double> 
 struct PlacedCone {
     gvol::Frame frame;
     double level = 0.0;
+    double apex = 0.0; // its height above the ellipsoid
 };
 
 PlacedCone placed(const ConeItem& cone, const std::string& mode,
@@ -305,6 +306,57 @@ PlacedCone placed(const ConeItem& cone, const std::string& mode,
             ? gvol::frame_along(origin, *along, cone.roll)
             : gvol::local_frame(cone.lon, cone.lat, apex, cone.azimuth, cone.elevation, cone.roll);
     out.level = height(cone.lon, cone.lat, 0.0, ground);
+    out.apex = apex;
+    return out;
+}
+
+/// Where an item with a pose stands as drawn (placement_of), from the item as build_parts
+/// draws it (its heights exaggerated) and what its heights count from (base, of mode).
+std::optional<Placement> placed_item(const Item& item, const std::string& mode,
+                                     const gl::HeightBase& base,
+                                     const globe_terrain::HeightStore* store) {
+    const bool on_ground = mode == "ground";
+    // The origin as it counts: on the ground, or above it, from the ground under it
+    const auto origin_height = [&](double lon, double lat, double alt) {
+        const double lons[1] = {lon};
+        const double lats[1] = {lat};
+        double alts[1] = {on_ground ? 0.0 : alt};
+        const gl::HeightBase from = on_ground ? base_of("relative", store) : base;
+        if (from) {
+            from(lons, lats, alts);
+        }
+        return alts[0];
+    };
+    Placement out;
+    if (const auto* sphere = std::get_if<SphereItem>(&item)) {
+        out.height = origin_height(sphere->lon, sphere->lat, sphere->alt);
+        out.frame = gvol::local_frame(sphere->lon, sphere->lat, out.height, sphere->heading,
+                                      sphere->pitch, sphere->roll);
+    } else if (const auto* model = std::get_if<ModelItem>(&item)) {
+        out.height = origin_height(model->lon, model->lat, model->alt);
+        out.frame = gvol::local_frame(model->lon, model->lat, out.height, model->heading,
+                                      model->pitch, model->roll);
+    } else if (const auto* cone = std::get_if<ConeItem>(&item)) {
+        const PlacedCone at = placed(*cone, mode, store, heights_zero(item));
+        out.frame = at.frame;
+        out.height = at.apex;
+        out.level = at.level;
+    } else if (const auto* label = std::get_if<LabelItem>(&item)) {
+        // On the ground at 0 (the points follow the terrain drawn); else as counted
+        const double lons[1] = {label->lon};
+        const double lats[1] = {label->lat};
+        double alts[1] = {on_ground ? 0.0 : label->alt};
+        if (base && !on_ground) {
+            base(lons, lats, alts);
+        }
+        out.height = alts[0];
+        out.frame.origin = gm::geodetic_point(label->lon, label->lat, out.height);
+        out.frame.right = {1.0, 0.0, 0.0};
+        out.frame.front = {0.0, 1.0, 0.0};
+        out.frame.up = {0.0, 0.0, 1.0};
+    } else {
+        return std::nullopt;
+    }
     return out;
 }
 
@@ -319,6 +371,31 @@ std::vector<Ring> ground_rings(const std::vector<std::vector<Vec3>>& rings) {
         out.push_back(std::move(r));
     }
     return out;
+}
+
+/// The footprint of a cone as build_parts draws it (the item exaggerated, placed at `at`).
+std::vector<Part> cone_footprint_parts(const ConeItem& cone, const PlacedCone& at,
+                                       const std::string& object_id, double floor,
+                                       const globe_terrain::HeightStore* store) {
+    std::vector<Part> parts;
+    if (!cone.footprint) {
+        return parts;
+    }
+    // A shape on the ground, its parts' roles "footprint fill" and "footprint line"
+    ShapeItem foot;
+    foot.rings = ground_rings(gvol::cone_footprint(at.frame, cone_of(cone), at.level));
+    foot.closed = true;
+    foot.colour = cone.footprint_colour;
+    foot.width = cone.width;
+    foot.fill_colour = cone.footprint_fill_colour;
+    foot.altitude_mode = "ground";
+    if (!foot.rings.empty()) {
+        for (Part& p : build_parts(foot, object_id, floor, store)) {
+            p.set->set_id.second = "footprint " + p.set->set_id.second;
+            parts.push_back(std::move(p));
+        }
+    }
+    return parts;
 }
 
 /// A closed volume's surface as a mesh, its far side drawn before its near side when it is
@@ -1000,17 +1077,8 @@ std::vector<Part> build_parts(const Item& given, const std::string& object_id, d
                                                part_id(object_id, "mesh"), ecef, mesh->triangles,
                                                colours, p.alts, false, mesh->lit)});
     } else if (const auto* sphere = std::get_if<SphereItem>(&item)) {
-        // The centre as it counts: on the ground, or above it, from the ground under it
-        const double lon[1] = {sphere->lon};
-        const double lat[1] = {sphere->lat};
-        double alt[1] = {on_ground ? 0.0 : sphere->alt};
-        const gl::HeightBase from = on_ground ? base_of("relative", store) : base;
-        if (from) {
-            from(lon, lat, alt);
-        }
         const std::array<double, 3> radii = radii_of(*sphere);
-        const gvol::Frame frame = gvol::local_frame(sphere->lon, sphere->lat, alt[0],
-                                                    sphere->heading, sphere->pitch, sphere->roll);
+        const gvol::Frame frame = placed_item(item, mode, base, store)->frame;
         if (!sphere->fill_colour.empty()) {
             parts.push_back({PartKind::meshes, closed_fill(part_id(object_id, "fill"),
                                                            gvol::ellipsoid_surface(frame, radii),
@@ -1041,21 +1109,8 @@ std::vector<Part> build_parts(const Item& given, const std::string& object_id, d
                 parts.push_back({PartKind::lines, std::move(outline)});
             }
         }
-        if (cone->footprint) {
-            // A shape on the ground, its parts' roles "footprint fill" and "footprint line"
-            ShapeItem foot;
-            foot.rings = ground_rings(gvol::cone_footprint(at.frame, shape, at.level));
-            foot.closed = true;
-            foot.colour = cone->footprint_colour;
-            foot.width = cone->width;
-            foot.fill_colour = cone->footprint_fill_colour;
-            foot.altitude_mode = "ground";
-            if (!foot.rings.empty()) {
-                for (Part& p : build_parts(foot, object_id, floor, store)) {
-                    p.set->set_id.second = "footprint " + p.set->set_id.second;
-                    parts.push_back(std::move(p));
-                }
-            }
+        for (Part& p : cone_footprint_parts(*cone, at, object_id, floor, store)) {
+            parts.push_back(std::move(p));
         }
     } else if (const auto* image = std::get_if<ImageItem>(&item)) {
         // On the ground the surface drapes it; else at its height above what that counts
@@ -1101,23 +1156,94 @@ std::vector<Part> build_parts(const Item& given, const std::string& object_id, d
             parts.push_back({PartKind::grids, std::move(part)});
         }
     } else if (const auto* model = std::get_if<ModelItem>(&item)) {
-        // Its origin as it counts: on the ground, or above it, from the ground under it
-        const double lon[1] = {model->lon};
-        const double lat[1] = {model->lat};
-        double alt[1] = {on_ground ? 0.0 : model->alt};
-        const gl::HeightBase from = on_ground ? base_of("relative", store) : base;
-        if (from) {
-            from(lon, lat, alt);
-        }
-        const gvol::Frame frame = gvol::local_frame(model->lon, model->lat, alt[0], model->heading,
-                                                    model->pitch, model->roll);
+        const Placement at = *placed_item(item, mode, base, store);
         parts.push_back(
             {PartKind::models, std::make_shared<globe_models::ModelPart>(
-                                   part_id(object_id, "model"), model->model, frame, alt[0],
+                                   part_id(object_id, "model"), model->model, at.frame, at.height,
                                    model->scale, model->minimum_pixel_size, model->maximum_scale,
                                    colour_or(model->tint, {1.0, 1.0, 1.0, 1.0}), model->nodes)});
     }
     return parts;
+}
+
+// ----------------------------------------------------------------- poses
+
+bool heights_all_zero(const Item& item) {
+    return heights_zero(item);
+}
+
+bool has_pose(const Item& item) {
+    return std::holds_alternative<ModelItem>(item) || std::holds_alternative<SphereItem>(item) ||
+           std::holds_alternative<ConeItem>(item) || std::holds_alternative<LabelItem>(item);
+}
+
+Item with_pose(const Item& item, const Pose& pose) {
+    if (!has_pose(item)) {
+        throw std::invalid_argument("only a model, a sphere, a cone or a label has a pose");
+    }
+    if (!finite({pose.lon, pose.lat, pose.alt, pose.heading, pose.pitch, pose.roll}) ||
+        pose.lat < -90.0 || pose.lat > 90.0) {
+        throw std::invalid_argument("a pose's values must be numbers, its latitude -90 to 90");
+    }
+    Item out = item;
+    std::visit(
+        [&](auto& i) {
+            using T = std::decay_t<decltype(i)>;
+            if constexpr (std::is_same_v<T, ModelItem> || std::is_same_v<T, SphereItem>) {
+                i.lon = pose.lon;
+                i.lat = pose.lat;
+                i.alt = pose.alt;
+                i.heading = pose.heading;
+                i.pitch = pose.pitch;
+                i.roll = pose.roll;
+            } else if constexpr (std::is_same_v<T, ConeItem>) {
+                i.lon = pose.lon;
+                i.lat = pose.lat;
+                i.alt = pose.alt;
+                i.azimuth = pose.heading;
+                i.elevation = pose.pitch;
+                i.roll = pose.roll;
+            } else if constexpr (std::is_same_v<T, LabelItem>) {
+                i.lon = pose.lon;
+                i.lat = pose.lat;
+                i.alt = pose.alt;
+            }
+        },
+        out);
+    return out;
+}
+
+std::optional<Placement> placement_of(const Item& given, const globe_terrain::HeightStore* store) {
+    if (!has_pose(given)) {
+        return std::nullopt;
+    }
+    // As build_parts: the heights exaggerated, then what they count from
+    const double factor = store != nullptr ? store->exaggeration() : 1.0;
+    const Item exaggerated = factor != 1.0 ? scaled(given, factor) : Item{};
+    const Item& item = factor != 1.0 ? exaggerated : given;
+    const std::string mode = altitude_mode_of(item);
+    return placed_item(item, mode, base_of(mode, store, heights_zero(item)), store);
+}
+
+Motion motion_between(const Placement& built, const Placement& now) {
+    const auto columns = [](const gvol::Frame& f) {
+        return transpose(Mat3::rows(f.right, f.front, f.up));
+    };
+    return {built.frame.origin, now.frame.origin,
+            columns(now.frame) * transpose(columns(built.frame))};
+}
+
+std::vector<Part> footprint_parts(const ConeItem& given, const std::string& object_id, double floor,
+                                  const globe_terrain::HeightStore* store) {
+    if (!given.footprint) {
+        return {};
+    }
+    const double factor = store != nullptr ? store->exaggeration() : 1.0;
+    const Item item = factor != 1.0 ? scaled(Item{given}, factor) : Item{given};
+    const std::string mode = altitude_mode_of(item);
+    const ConeItem& cone = std::get<ConeItem>(item);
+    return cone_footprint_parts(cone, placed(cone, mode, store, heights_zero(item)), object_id,
+                                floor, store);
 }
 
 } // namespace mapglobe::globe_objects

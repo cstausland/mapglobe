@@ -118,4 +118,48 @@ inline Mat4 transpose(const Mat4& a) {
     return r;
 }
 
+/// A rigid motion: the point p goes to `to + turn (p - from)`, turn a rotation.
+struct Motion {
+    Vec3 from;
+    Vec3 to;
+    Mat3 turn = Mat3::identity();
+
+    Vec3 apply(Vec3 p) const { return to + turn * (p - from); }
+    /// The point the motion takes to q.
+    Vec3 back(Vec3 q) const { return from + transpose(turn) * (q - to); }
+};
+
+/// A rotation as a unit quaternion (x, y, z, w).
+struct Quaternion {
+    double x = 0.0;
+    double y = 0.0;
+    double z = 0.0;
+    double w = 1.0;
+};
+
+/// The quaternion of a rotation matrix (Shepperd's way: from its largest diagonal term).
+inline Quaternion quaternion_of(const Mat3& r) {
+    const double trace = r.m[0][0] + r.m[1][1] + r.m[2][2];
+    Quaternion q;
+    if (trace > 0.0) {
+        const double s = 2.0 * std::sqrt(1.0 + trace);
+        q = {(r.m[2][1] - r.m[1][2]) / s, (r.m[0][2] - r.m[2][0]) / s, (r.m[1][0] - r.m[0][1]) / s,
+             0.25 * s};
+    } else if (r.m[0][0] > r.m[1][1] && r.m[0][0] > r.m[2][2]) {
+        const double s = 2.0 * std::sqrt(1.0 + r.m[0][0] - r.m[1][1] - r.m[2][2]);
+        q = {0.25 * s, (r.m[0][1] + r.m[1][0]) / s, (r.m[0][2] + r.m[2][0]) / s,
+             (r.m[2][1] - r.m[1][2]) / s};
+    } else if (r.m[1][1] > r.m[2][2]) {
+        const double s = 2.0 * std::sqrt(1.0 + r.m[1][1] - r.m[0][0] - r.m[2][2]);
+        q = {(r.m[0][1] + r.m[1][0]) / s, 0.25 * s, (r.m[1][2] + r.m[2][1]) / s,
+             (r.m[0][2] - r.m[2][0]) / s};
+    } else {
+        const double s = 2.0 * std::sqrt(1.0 + r.m[2][2] - r.m[0][0] - r.m[1][1]);
+        q = {(r.m[0][2] + r.m[2][0]) / s, (r.m[1][2] + r.m[2][1]) / s, 0.25 * s,
+             (r.m[1][0] - r.m[0][1]) / s};
+    }
+    const double n = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    return {q.x / n, q.y / n, q.z / n, q.w / n};
+}
+
 } // namespace mapglobe

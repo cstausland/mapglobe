@@ -81,6 +81,11 @@ struct SetId {
 };
 
 /// A set whose items are in chunks. Subclasses fill `chunks` and then call finish().
+///
+/// A set can be moved as a whole after it is built (set_motion: an object given a new
+/// pose): its chunks keep the points they were built with, and the draws' rows turn the
+/// view and take the eye back by the motion (put_motion), so nothing is built or uploaded
+/// again. Culling, picking and shadows follow it.
 class ChunkedSet {
 public:
     explicit ChunkedSet(SetId id);
@@ -99,10 +104,30 @@ public:
     std::vector<Vec3> centres;
     std::vector<double> radii;
     std::vector<Vec3> horizons; // NaN: no horizon point
+    std::optional<Motion> motion; // set_motion's
 
-    /// The chunks' bounding spheres and horizon points as arrays, for culling.
+    /// The chunks' bounding spheres and horizon points as arrays, for culling. A set built
+    /// again is where it was built: its motion is dropped.
     void finish();
+    /// Move it as a whole from where it was built (nothing: back there). The bounding
+    /// spheres move with it, the horizon points are made again for them, and its heights
+    /// are those of the spheres.
+    void set_motion(const std::optional<Motion>& moved);
+    /// Points as built, to where they are drawn.
+    void place(std::vector<Vec3>& points) const;
+
+private:
+    // Where it was built (set_motion)
+    std::vector<Vec3> built_centres_;
+    std::vector<Vec3> built_horizons_;
+    double built_low_ = 0.0;
+    double built_high_ = 0.0;
 };
+
+/// A moved set's row (lines, points, meshes): the view (0..15) turned by the motion, and
+/// the eye (48..55) taken back by it, so that a point as built is drawn where the motion
+/// takes it. view: the rotation the row had (the camera's, or the light's).
+void put_motion(globe_device::Row& row, const Mat3& view, Vec3 eye, const Motion& motion);
 
 /// A shown set and its culled chunk indices.
 struct Culled {

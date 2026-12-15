@@ -378,6 +378,33 @@ class CppWidgetTest(WidgetChecks, unittest.TestCase):
         with self.assertRaises(ValueError):
             self.globe.add_object(cone, "cone")
 
+    def test_poses(self):
+        impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
+        sphere = impl.SphereItem(lon + 1.0, lat, 20000.0, radius=15000.0,
+                                 fill_colour="#ff00ff00")
+        self.globe.add_object(sphere, "sphere")
+        self.globe.add_object(impl.LabelItem(lon + 1.0, lat - 1.0, "Here"), "label")
+        self.globe.add_object(impl.ShapeItem([[[lon, lat + 1.0], [lon + 1.0, lat + 1.0]]]), "line")
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE), ("", -1))
+        # Moved under the centre, turned, and picked there
+        self.globe.set_object_pose("sphere", lon, lat, 20000.0, heading=30.0)
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE), ("sphere", -1))
+        # Many in one call, from arrays; those left out are 0
+        import numpy
+        self.globe.set_object_poses(["sphere", "label"], numpy.array([lon - 1.0, lon]),
+                                    [lat, lat], alts=[20000.0, 0.0])
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE)[0], "label")
+        for refused in (lambda: self.globe.set_object_pose("nobody", lon, lat),
+                        lambda: self.globe.set_object_pose("line", lon, lat),
+                        lambda: self.globe.set_object_pose("sphere", lon, 91.0),
+                        lambda: self.globe.set_object_pose("sphere", lon, math.nan),
+                        lambda: self.globe.set_object_poses(["sphere"], [lon, lon], [lat])):
+            with self.assertRaises(ValueError):
+                refused()
+
     def test_images_and_grids(self):
         impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
         with tempfile.TemporaryDirectory() as folder:

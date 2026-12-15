@@ -190,14 +190,21 @@ public:
     std::vector<float> rows;      // MODEL_INSTANCE_FLOATS for each node that draws
     std::vector<int> drawing;     // those nodes (ModelAsset::nodes)
     double factor = 1.0;          // the last frame's size_factor
+    std::uint64_t poses = 0;      // move_to's (its group's instances are made again)
 
     bool translucent() const { return tint[3] < 1.0; }
     /// The largest size factor (maximum_scale / scale; infinity for none).
     double largest_factor() const;
     /// Place it with its file's model: the transforms, bounds and instance rows.
     void place(std::shared_ptr<const ModelAsset> model);
+    /// Stand it somewhere else (an object given a new pose): its instance rows are made
+    /// again, nothing else.
+    void move_to(const globe_volumes::Frame& frame, double height);
     /// Its chunk (where it is, for culling) at a size factor.
     void resize(double size);
+
+private:
+    void make_rows();
 };
 
 /// A file and what is made from it, shared by the copies that show it.
@@ -223,7 +230,7 @@ struct ModelFile {
 /// seen through; their instance buffers (one for each node that draws) are kept while the
 /// same copies are drawn.
 struct ModelGroup {
-    std::vector<std::uint64_t> serials;
+    std::vector<std::uint64_t> serials; // and each copy's poses
     int generation = -1;
     std::vector<int> buffers;
     int count = 0;

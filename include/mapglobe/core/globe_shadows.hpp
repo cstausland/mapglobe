@@ -19,6 +19,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace mapglobe::globe_camera {
@@ -101,6 +102,7 @@ struct Caster {
     Vec3 centre;
     double radius = 0.0;
     Vec3 origin;
+    std::optional<Motion> motion; // a mesh moved as a whole (globe_chunks::ChunkedSet)
 };
 
 /// The pass that draws the casters into the map (target, a depth target of MAP_SIZE):

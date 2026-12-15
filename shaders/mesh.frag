@@ -42,6 +42,7 @@ layout(std140, binding = 1) uniform Draw {
     vec4 earth;           // the Earth's centre in view space; w: on the ground (0/1)
     vec4 eye_high;        // the eye, ECEF, split like the points
     vec4 eye_low;
+    vec4 turn;            // a moved part's turn (mesh.vert)
 } draw;
 
 #include "atmosphere.glsl"

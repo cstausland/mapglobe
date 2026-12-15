@@ -783,6 +783,29 @@ TEST_CASE("models: the scene reads a file once, decodes its image, and draws its
               std::pair<std::string, long long>{"b", 1});
         CHECK(scene.object_at(400.0, 50.0).first.empty()); // beside them
     }
+    SUBCASE("given a new pose: the same copy stands there, its instances made again") {
+        const gmod::ModelPart* before = part_of(scene, "a");
+        const std::uint64_t serial = before->serial;
+        const go::ModelItem there = copy_at("vehicle.glb", 30.0);
+        scene.set_object_pose("a", {there.lon, 60.0, 0.0, 90.0, 0.0, 0.0});
+        const std::vector<Drawn> moved_draws = model_draws(scene.render(device));
+        const gmod::ModelPart* after = part_of(scene, "a");
+        CHECK(after == before);
+        CHECK(after->serial == serial);
+        CHECK(after->poses == 1);
+        check_near(after->origin, gm::geodetic_point(there.lon, 60.0, 0.0));
+        check_near(after->axes * Vec3{0.0, 0.0, 1.0},
+                   gvol::local_frame(there.lon, 60.0, 0.0, 90.0).front); // glTF's front east
+        REQUIRE(!moved_draws.empty());
+        CHECK(moved_draws[0].draw.instance_buffer != instances);
+        const double lon[1] = {there.lon};
+        const double lat[1] = {60.0};
+        const auto points = scene.screen_points(lon, lat);
+        REQUIRE(points.seen.at(0));
+        CHECK(scene.object_at(points.x[0], points.y[0]).first == "a");
+        CHECK(scene.object_at(400.0, 300.0).first.empty()); // where it stood
+        CHECK(std::get<go::ModelItem>(scene.objects.at("a").item).heading == 90.0);
+    }
     SUBCASE("nodes moved") {
         go::ModelItem moved_copy = copy_at("vehicle.glb", 0.0);
         moved_copy.nodes["turret"] = {0.0, 0.0, 0.0, {-8.0, 0.0, 0.0}}; // 8 m to the right
