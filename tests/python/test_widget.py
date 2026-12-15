@@ -442,6 +442,48 @@ class CppWidgetTest(WidgetChecks, unittest.TestCase):
             with self.assertRaises(ValueError):
                 refused()
 
+    def test_following(self):
+        impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
+        sphere = impl.SphereItem(lon + 1.0, lat, 20000.0, radius=15000.0,
+                                 fill_colour="#ff00ff00")
+        self.globe.add_object(sphere, "sphere")
+        self.globe.add_object(impl.ShapeItem([[[lon, lat + 1.0], [lon + 1.0, lat + 1.0]]]), "line")
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE), ("", -1))
+        self.assertEqual(self.globe.followed_object(), "")
+        # Straight down on it from 300 km, at once
+        self.globe.follow_object("sphere", 300000.0, 0.0, 0.0, duration=0.0)
+        self.assertEqual(self.globe.followed_object(), "sphere")
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE), ("sphere", -1))
+        # It moves: the camera with it, at the next frame
+        self.globe.set_object_pose("sphere", lon - 2.0, lat + 1.0, 20000.0)
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE), ("sphere", -1))
+        view = self.globe.view_state()
+        self.assertAlmostEqual(view["lon"], lon - 2.0, places=6)
+        self.assertAlmostEqual(view["height"], 320000.0, delta=200.0)  # the geoid's few metres
+        # A pan with the mouse ends it; the object then moves alone
+        x, y = CENTRE
+        mouse(self.globe, QEvent.Type.MouseButtonPress, x, y + 100, Qt.MouseButton.LeftButton)
+        mouse(self.globe, QEvent.Type.MouseMove, x, y + 160, Qt.MouseButton.LeftButton)
+        mouse(self.globe, QEvent.Type.MouseButtonRelease, x, y + 160, Qt.MouseButton.LeftButton)
+        self.assertEqual(self.globe.followed_object(), "")
+        self.globe.set_object_pose("sphere", lon, lat - 1.0, 20000.0)
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE), ("", -1))
+        # Turning with it; stop_following
+        self.globe.follow_object("sphere", 300000.0, turn=True, duration=0.0)
+        self.assertEqual(self.globe.followed_object(), "sphere")
+        self.globe.stop_following()
+        self.assertEqual(self.globe.followed_object(), "")
+        for refused in (lambda: self.globe.follow_object("nobody"),
+                        lambda: self.globe.follow_object("line"),
+                        lambda: self.globe.follow_object("sphere", 0.0),
+                        lambda: self.globe.follow_object("sphere", tilt=200.0)):
+            with self.assertRaises(ValueError):
+                refused()
+
     def test_images_and_grids(self):
         impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
         with tempfile.TemporaryDirectory() as folder:

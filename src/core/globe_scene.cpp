@@ -298,6 +298,9 @@ void GlobeScene::set_object_z(const std::string& object_id, double z) {
 void GlobeScene::remove_object_id(const std::string& object_id) {
     const auto it = objects.find(object_id);
     if (it != objects.end()) {
+        if (object_id == followed) {
+            stop_following();
+        }
         remove_parts(it->second);
         grids3d.remove(object_id);
         objects.erase(it);
@@ -1371,12 +1374,67 @@ void GlobeScene::zoom_to_bbox(double west, double south, double east, double nor
     fly_to(lon, lat, range_m, 0.0, 0.0, -1.0);
 }
 
+void GlobeScene::follow_object(const std::string& object_id, std::optional<double> range_m,
+                               std::optional<double> heading, std::optional<double> tilt, bool turn,
+                               double duration) {
+    const auto it = objects.find(object_id);
+    if (it == objects.end()) {
+        throw std::invalid_argument("there is no object " + object_id);
+    }
+    const std::optional<globe_camera::FollowTarget> target = follow_target(it->second.item);
+    if (!target) {
+        throw std::invalid_argument("only an object with a pose can be followed: a model, a "
+                                    "sphere, a cone or a label");
+    }
+    if (range_m && !(*range_m > 0.0 && std::isfinite(*range_m))) {
+        throw std::invalid_argument("the range must be a number above 0");
+    }
+    if (heading && !std::isfinite(*heading)) {
+        throw std::invalid_argument("the heading must be a number");
+    }
+    if (tilt && !(*tilt >= 0.0 && *tilt <= 175.0)) {
+        throw std::invalid_argument("the tilt must be from 0 to 175");
+    }
+    followed = object_id;
+    controller.start_following(*target, heading, tilt, range_m, turn, host.now(), duration);
+    host.request_redraw();
+}
+
+void GlobeScene::stop_following() {
+    controller.stop_following();
+    followed.clear();
+}
+
+std::string GlobeScene::followed_object() const {
+    return controller.follow ? followed : std::string();
+}
+
+std::optional<globe_camera::FollowTarget> GlobeScene::follow_target(const go::Item& item) {
+    const std::optional<go::Placement> at = go::placement_of(item, &heights);
+    if (!at) {
+        return std::nullopt;
+    }
+    const gm::Geodetic g = gm::point_to_geodetic(at->frame.origin);
+    globe_camera::FollowTarget target{gm::wrap_lon(g.lon), g.lat, at->height, 0.0};
+    if (const auto* model = std::get_if<go::ModelItem>(&item)) {
+        target.heading = model->heading;
+    } else if (const auto* sphere = std::get_if<go::SphereItem>(&item)) {
+        target.heading = sphere->heading;
+    } else if (const auto* cone = std::get_if<go::ConeItem>(&item)) {
+        target.heading = cone->azimuth;
+    } else if (go::heights_all_zero(item)) {
+        target.height = controller.ground_height(target.lon, target.lat); // drawn on it
+    }
+    return target;
+}
+
 SavedView GlobeScene::view_state() const {
     return {camera.state(), light.lit};
 }
 
 void GlobeScene::apply_view_state(const ViewState& state) {
     controller.stop_animations();
+    stop_following();
     globe_camera::CameraState s = camera.state();
     s.lon = state.lon.value_or(camera.lon);
     s.lat = state.lat.value_or(camera.lat);
@@ -1618,6 +1676,17 @@ gd::Frame GlobeScene::render(gd::RenderDevice& device) {
     const double start = host.now();
     frame_no += 1;
     surface.release_retired(device);
+    if (controller.follow) {
+        // The followed object as it is now (made again without a pose: no longer followed)
+        const auto it = objects.find(followed);
+        const std::optional<globe_camera::FollowTarget> target =
+            it != objects.end() ? follow_target(it->second.item) : std::nullopt;
+        if (target) {
+            controller.follow->target = *target;
+        } else {
+            stop_following();
+        }
+    }
     if (controller.tick(start)) {
         update_cursor();
         listener->view_changed();

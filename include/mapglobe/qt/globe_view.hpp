@@ -337,6 +337,17 @@ public:
     void fly_to(double lon, double lat, double range_m, double heading = 0.0, double tilt = 0.0,
                 double duration = -1.0);
     void zoom_to_bbox(double west, double south, double east, double north);
+    /// The camera follows a model, a sphere, a cone or a label as it moves, keeping its
+    /// range, heading and tilt to it (GlobeScene::follow_object, which says what ends it).
+    /// Throws std::invalid_argument as it does.
+    void follow_object(const std::string& object_id, std::optional<double> range_m = std::nullopt,
+                       std::optional<double> heading = std::nullopt,
+                       std::optional<double> tilt = std::nullopt, bool turn = false,
+                       double duration = -1.0);
+    /// Stop following: the camera stays where it is.
+    void stop_following();
+    /// The object the camera follows, or "".
+    std::string followed_object() const;
     globe_scene::SavedView view_state() const;
     void apply_view_state(const globe_scene::ViewState& state);
     /// The lit look (off by default: the flat look, exact colours as on the 2D map): the

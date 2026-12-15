@@ -192,7 +192,8 @@ CameraController::CameraController(GlobeCamera& camera_, const globe_terrain::He
     : camera(camera_), heights(heights_), listener(&listener_) {}
 
 bool CameraController::is_animating() const {
-    return flight.has_value() || inertia_axis.has_value() || std::abs(wheel_remaining) > 1e-4;
+    return flight.has_value() || inertia_axis.has_value() || std::abs(wheel_remaining) > 1e-4 ||
+           (follow && follow->arrival);
 }
 
 bool CameraController::is_dragging() const {
@@ -208,6 +209,7 @@ void CameraController::stop_animations() {
 
 void CameraController::cancel() {
     stop_animations();
+    follow.reset();
     mode = MODE_NONE;
     press_button = 0;
 }
@@ -273,8 +275,18 @@ bool CameraController::move(double x, double y, double now) {
     }
     last_x = x;
     last_y = y;
+    if (follow && (mode == MODE_PAN || mode == MODE_LOOK)) {
+        // A click keeps the following; a drag ends it
+        if (!moved) {
+            return false;
+        }
+        stop_following();
+    }
     if (mode == MODE_PAN) {
         drag_pan(x, y, now);
+    } else if (mode == MODE_ORBIT && follow) {
+        orbit_following(-dx * std::numbers::pi / camera.view_width,
+                        -dy * 0.5 * std::numbers::pi / camera.view_height);
     } else if (mode == MODE_ORBIT) {
         orbit(*pivot, -dx * std::numbers::pi / camera.view_width,
               -dy * 0.5 * std::numbers::pi / camera.view_height);
@@ -284,7 +296,11 @@ bool CameraController::move(double x, double y, double now) {
         if (!moved) {
             return false;
         }
-        zoom_toward(zoom_anchor, -dy * 0.01, press_x, press_y); // up = zoom in
+        if (follow) {
+            zoom_following(-dy * 0.01);
+        } else {
+            zoom_toward(zoom_anchor, -dy * 0.01, press_x, press_y); // up = zoom in
+        }
     }
     keep_above_ground();
     listener->camera_changed();
@@ -323,6 +339,11 @@ void CameraController::double_click(double x, double y, int button, double now) 
             fly_to_point(*point, 0.5, now);
         }
     } else if (button == BUTTON_RIGHT) {
+        if (follow) {
+            wheel_remaining -= std::log(2.0); // twice as far from the followed point
+            listener->camera_changed();
+            return;
+        }
         const LookAt start = current_look_at();
         LookAt end = start;
         end.range_m = std::min(start.range_m * 2.0, camera.max_distance * 0.5);
@@ -336,7 +357,10 @@ void CameraController::wheel(double x, double y, double delta, int modifiers, do
     const double notches = delta / 120.0;
     if (modifiers & MOD_SHIFT) {
         const std::optional<Vec3> centre = centre_ground_point();
-        if (centre) {
+        if (follow) {
+            orbit_following(0.0, notches * py::radians(5.0));
+            listener->camera_changed();
+        } else if (centre) {
             orbit(*centre, 0.0, notches * py::radians(5.0));
             keep_above_ground();
             listener->camera_changed();
@@ -370,13 +394,17 @@ bool CameraController::key(const std::string& name, int modifiers, double now) {
         stop_animations();
         if (modifiers & MOD_SHIFT) {
             const std::optional<Vec3> centre = centre_ground_point();
-            if (centre) {
+            if (follow) {
+                orbit_following(-dx * py::radians(10.0), dy * py::radians(5.0));
+            } else if (centre) {
                 orbit(*centre, -dx * py::radians(10.0), dy * py::radians(5.0));
             }
         } else if (modifiers & MOD_CTRL) {
+            stop_following();
             camera.heading = py::mod(camera.heading + dx * 5.0, 360.0);
             camera.tilt = std::max(0.0, std::min(175.0, camera.tilt + dy * 5.0));
         } else {
+            stop_following();
             key_pan(dx, dy);
         }
         keep_above_ground();
@@ -412,16 +440,68 @@ bool CameraController::key(const std::string& name, int modifiers, double now) {
 
 // ----------------------------------------------------------------- animation
 
+namespace {
+
+bool same_state(const CameraState& a, const CameraState& b) {
+    return a.lon == b.lon && a.lat == b.lat && a.height == b.height && a.heading == b.heading &&
+           a.tilt == b.tilt;
+}
+
+/// How long a flight over an arc of this many metres takes, when nothing says; and how
+/// high it hops.
+double flight_duration(double arc) {
+    return 0.8 + 1.4 * std::min(1.0, arc / 4.0e6);
+}
+
+double hop_of(double arc) {
+    return std::min(arc * 0.8, 2.0e7);
+}
+
+} // namespace
+
 bool CameraController::tick(double now) {
     if (!is_animating()) {
         last_tick = -1.0;
-        return false;
+        if (!follow) {
+            return false;
+        }
+        // Where the followed point is now
+        const CameraState before = camera.state();
+        place_following();
+        return !same_state(before, camera.state());
     }
     double dt = 1.0 / 60.0;
     if (last_tick >= 0.0) {
         dt = std::max(0.0, std::min(0.1, now - last_tick));
     }
     last_tick = now;
+    if (follow) {
+        if (std::abs(wheel_remaining) > 1e-4) {
+            double step = wheel_remaining * (1.0 - std::exp(-dt / 0.06));
+            if (std::abs(wheel_remaining - step) < 2e-3) {
+                step = wheel_remaining;
+            }
+            wheel_remaining -= step;
+            zoom_following(step);
+        }
+        LookAt look = followed_look_at();
+        if (follow->arrival) {
+            const Flight& f = *follow->arrival;
+            double s = 1.0;
+            if (f.duration > 0.0) {
+                s = std::max(0.0, std::min(1.0, (now - f.start_time) / f.duration));
+            }
+            look = interpolate_look_at(f.start, look, s * s * (3.0 - 2.0 * s), f.hop_range);
+            if (s >= 1.0) {
+                follow->arrival.reset();
+            }
+        }
+        place_looking_at(look);
+        if (!is_animating()) {
+            last_tick = -1.0;
+        }
+        return true;
+    }
     if (flight) {
         const Flight& f = *flight;
         double s = 1.0;
@@ -460,6 +540,7 @@ bool CameraController::tick(double now) {
 
 void CameraController::start_flight(const LookAt& start, const LookAt& end, double now,
                                     double duration, double hop_range) {
+    follow.reset();
     inertia_axis.reset();
     wheel_remaining = 0.0;
     last_tick = -1.0;
@@ -477,9 +558,9 @@ void CameraController::fly_to_look_at(const LookAt& end, double now, double dura
     const LookAt start = current_look_at();
     const double arc = gm::geodesic_angle(start.lon, start.lat, end.lon, end.lat) * gm::WGS84_A;
     if (duration < 0.0) {
-        duration = 0.8 + 1.4 * std::min(1.0, arc / 4.0e6);
+        duration = flight_duration(arc);
     }
-    start_flight(start, end, now, duration, std::min(arc * 0.8, 2.0e7));
+    start_flight(start, end, now, duration, hop_of(arc));
 }
 
 void CameraController::fly_to_point(Vec3 point, double range_factor, double now) {
@@ -511,6 +592,104 @@ LookAt CameraController::current_look_at() const {
     const double ground = ground_height(camera.lon, camera.lat);
     return {camera.lon, camera.lat, ground, camera.heading, 0.0,
             std::max(camera.height - ground, 1.0)};
+}
+
+// ----------------------------------------------------------------- following
+
+void CameraController::start_following(const FollowTarget& target, std::optional<double> heading,
+                                       std::optional<double> tilt, std::optional<double> range_m,
+                                       bool turning, double now, double duration) {
+    const LookAt start = current_look_at();
+    stop_animations();
+    mode = MODE_NONE; // a drag ends
+    const Vec3 point = gm::geodetic_point(target.lon, target.lat, target.height);
+    const LookAt seen = camera.look_at(point);
+    Follow f;
+    f.target = target;
+    f.turning = turning;
+    f.heading =
+        py::mod(heading ? *heading : seen.heading - (turning ? target.heading : 0.0), 360.0);
+    f.tilt = tilt ? *tilt : std::max(0.0, std::min(max_orbit_tilt, seen.tilt));
+    f.range_m = std::min(range_m ? *range_m : seen.range_m,
+                         std::max(camera.min_height, camera.max_distance - norm(point)));
+    follow = f;
+    const LookAt end = followed_look_at();
+    const double arc = gm::geodesic_angle(start.lon, start.lat, end.lon, end.lat) * gm::WGS84_A;
+    if (duration < 0.0) {
+        duration = flight_duration(arc);
+    }
+    if (duration > 0.0) {
+        follow->arrival = Flight{start, end, now, duration, hop_of(arc)};
+    } else {
+        place_following();
+    }
+    listener->camera_changed();
+}
+
+void CameraController::stop_following() {
+    follow.reset();
+}
+
+LookAt CameraController::followed_look_at() const {
+    const Follow& f = *follow;
+    const double heading = f.turning ? py::mod(f.heading + f.target.heading, 360.0) : f.heading;
+    return {f.target.lon, f.target.lat, f.target.height, heading, f.tilt, f.range_m};
+}
+
+void CameraController::place_following() {
+    if (follow->arrival) {
+        return; // the tick places it on the way there
+    }
+    place_looking_at(followed_look_at());
+}
+
+void CameraController::place_looking_at(const LookAt& look) {
+    const Pose pose = pose_from_look_at(look);
+    camera.set_pose(pose.eye, pose.forward, pose.cam_up, false);
+    // Aimed at the target from the eye: the heading from the forward's own horizontal
+    // part, unless it looks (almost) straight down or up, where the eye's up is the
+    // target's and set_pose's heading stands
+    const gm::Enu enu = gm::enu_axes(camera.lon, camera.lat);
+    const double fu = dot(pose.forward, enu.up);
+    const double he = dot(pose.forward, enu.east);
+    const double hn = dot(pose.forward, enu.north);
+    if (he * he + hn * hn > 1e-12) {
+        camera.heading = py::mod(py::degrees(std::atan2(he, hn)), 360.0);
+    }
+    camera.tilt = py::degrees(std::acos(std::max(-1.0, std::min(1.0, -fu))));
+    keep_above_ground();
+}
+
+void CameraController::orbit_following(double heading_angle, double tilt_angle) {
+    Follow& f = *follow;
+    f.heading = py::mod(f.heading - py::degrees(heading_angle), 360.0);
+    if (tilt_angle != 0.0) {
+        // As orbit: up to max_orbit_tilt (a tilt beyond it stays until it comes down), and
+        // not where the eye would be under the ground
+        double wanted = f.tilt + py::degrees(tilt_angle);
+        if (tilt_angle > 0.0) {
+            wanted = std::min(wanted, std::max(max_orbit_tilt, f.tilt));
+        } else {
+            wanted = std::max(wanted, 0.0);
+        }
+        const double was = f.tilt;
+        f.tilt = wanted;
+        if (!eye_allowed(pose_from_look_at(followed_look_at()).eye)) {
+            f.tilt = was;
+        }
+    }
+    place_following();
+}
+
+void CameraController::zoom_following(double log_factor) {
+    Follow& f = *follow;
+    double wanted = f.range_m * std::exp(-log_factor);
+    if (log_factor > 0.0) {
+        wanted = std::max(wanted, std::min(f.range_m, camera.min_height));
+    }
+    const Vec3 point = gm::geodetic_point(f.target.lon, f.target.lat, f.target.height);
+    f.range_m = std::min(wanted, std::max(camera.min_height, camera.max_distance - norm(point)));
+    place_following();
 }
 
 // ----------------------------------------------------------------- moves
@@ -814,6 +993,13 @@ void CameraController::key_pan(double dx, double dy) {
 }
 
 void CameraController::begin_orbit() {
+    if (follow) {
+        // Round the followed point (orbit_following); round where it was, should the
+        // following end during the drag
+        mode = MODE_ORBIT;
+        pivot = gm::geodetic_point(follow->target.lon, follow->target.lat, follow->target.height);
+        return;
+    }
     const std::optional<Vec3> centre = centre_ground_point();
     if (!centre) {
         mode = MODE_LOOK; // nothing to turn around: look around instead

@@ -389,6 +389,11 @@ PYBIND11_MODULE(_qt, m) {
         .def("fly_to", &mq::GlobeView::fly_to, py::arg("lon"), py::arg("lat"), py::arg("range_m"),
              py::arg("heading") = 0.0, py::arg("tilt") = 0.0, py::arg("duration") = -1.0)
         .def("zoom_to_bbox", &mq::GlobeView::zoom_to_bbox)
+        .def("follow_object", &mq::GlobeView::follow_object, py::arg("object_id"),
+             py::arg("range_m") = py::none(), py::arg("heading") = py::none(),
+             py::arg("tilt") = py::none(), py::arg("turn") = false, py::arg("duration") = -1.0)
+        .def("stop_following", &mq::GlobeView::stop_following)
+        .def("followed_object", &mq::GlobeView::followed_object)
         .def("view_state", [](const mq::GlobeView& v) { return view_state_dict(v.view_state()); })
         .def("apply_view_state",
              [](mq::GlobeView& v, const py::dict& state) {

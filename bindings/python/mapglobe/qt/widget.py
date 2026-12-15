@@ -497,6 +497,28 @@ class GlobeWidget(QWidget):
     def zoom_to_bbox(self, west, south, east, north):
         self.globe.zoom_to_bbox(west, south, east, north)
 
+    def follow_object(self, object_id, range_m=None, heading=None, tilt=None, turn=False,
+                      duration=-1.0):
+        """The camera follows a model, a sphere, a cone or a label: at each frame it looks
+        at the object's origin from range_m metres with heading and tilt (degrees; tilt 0
+        looks straight down), from where the object is then. None: as the camera sees the
+        object now. turn: the heading counts from the object's own heading (a cone's
+        azimuth), so the view turns as it does; else from north. Orbiting and zooming go
+        round the object; panning, looking around, the arrow keys, a fly-to (a double
+        click, the N, U and R keys), apply_view_state, Escape and removing the object end
+        it. duration: of the way there, as fly_to's (< 0 chooses one; 0 jumps). ValueError
+        for an unknown id, an object without a pose, a range not above 0, or a tilt
+        outside 0 to 175."""
+        self.globe.follow_object(object_id, range_m, heading, tilt, turn, duration)
+
+    def stop_following(self):
+        """Stop following: the camera stays where it is."""
+        self.globe.stop_following()
+
+    def followed_object(self):
+        """The id of the object the camera follows, or ""."""
+        return self.globe.followed_object()
+
     def view_state(self):
         return self.globe.view_state()
 

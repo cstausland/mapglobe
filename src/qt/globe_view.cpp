@@ -879,6 +879,20 @@ void GlobeView::zoom_to_bbox(double west, double south, double east, double nort
     scene_->zoom_to_bbox(west, south, east, north);
 }
 
+void GlobeView::follow_object(const std::string& object_id, std::optional<double> range_m,
+                              std::optional<double> heading, std::optional<double> tilt, bool turn,
+                              double duration) {
+    scene_->follow_object(object_id, range_m, heading, tilt, turn, duration);
+}
+
+void GlobeView::stop_following() {
+    scene_->stop_following();
+}
+
+std::string GlobeView::followed_object() const {
+    return scene_->followed_object();
+}
+
 gs::SavedView GlobeView::view_state() const {
     return scene_->view_state();
 }

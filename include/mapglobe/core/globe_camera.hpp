@@ -150,6 +150,30 @@ struct Flight {
     double hop_range = 0.0;
 };
 
+/// A point the camera follows: where it is (degrees, and metres above the ellipsoid) and
+/// its heading (degrees clockwise from north).
+struct FollowTarget {
+    double lon = 0.0;
+    double lat = 0.0;
+    double height = 0.0;
+    double heading = 0.0;
+};
+
+/// The camera following a point that moves: at each tick it looks at the point from
+/// range_m, with heading and tilt (degrees). The heading counts from north, or from the
+/// point's own heading when turning. Orbiting and zooming change them; panning, looking
+/// around and a flight end the following.
+struct Follow {
+    FollowTarget target;
+    double heading = 0.0;
+    double tilt = 0.0;
+    double range_m = 1.0;
+    bool turning = false;
+    /// The way there: from the view as it was (start) to the followed view, which moves
+    /// (end is taken anew at each tick).
+    std::optional<Flight> arrival;
+};
+
 /// What the controller tells its owner (GlobeScene implements it).
 class CameraListener {
 public:
@@ -210,6 +234,7 @@ public:
     double wheel_x = -1.0;
     double wheel_y = -1.0;
     std::optional<Flight> flight;
+    std::optional<Follow> follow;
     double last_tick = -1.0;
 
     // state
@@ -240,6 +265,30 @@ public:
     void reset_view(bool north_up, bool look_down, double now);
     /// LookAt around the ground point at the centre of the view (or straight below).
     LookAt current_look_at() const;
+
+    // following
+    /// Follow a point: unset heading, tilt and range_m are as the camera sees the point now
+    /// (its heading counted from the target's when turning). duration: of the way there, as
+    /// fly_to_look_at's (< 0 picks one from the distance; 0 jumps). Ends a flight, inertia
+    /// and a drag.
+    void start_following(const FollowTarget& target, std::optional<double> heading,
+                         std::optional<double> tilt, std::optional<double> range_m, bool turning,
+                         double now, double duration);
+    /// Stop following; the camera stays where it is.
+    void stop_following();
+    /// The view of the followed point: the LookAt from its offsets, as the target is now.
+    LookAt followed_look_at() const;
+    /// Place the camera at the followed view (keeping above the ground).
+    void place_following();
+    /// Place the camera at a LookAt, its target at the middle of the view (set_pose alone
+    /// turns the view off it a little, more the further it is: the target's up is not the
+    /// eye's, and the roll that gives is dropped); keeping above the ground.
+    void place_looking_at(const LookAt& look);
+    /// Orbit round the followed point: the heading turns by heading_angle (radians,
+    /// counterclockwise as orbit's), the tilt by tilt_angle, up to max_orbit_tilt.
+    void orbit_following(double heading_angle, double tilt_angle);
+    /// Zoom toward the followed point: the range shrinks by exp(log_factor).
+    void zoom_following(double log_factor);
 
     // moves
     void begin_pan(double x, double y);

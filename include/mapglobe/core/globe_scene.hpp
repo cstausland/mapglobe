@@ -200,6 +200,7 @@ public:
     std::map<std::string, RaisedPoints> raised_points;
     double next_z = 1.0;
     int double_click_modifiers = 0;
+    std::string followed;           // the object the camera follows (with controller.follow)
     globe_editing::Editing editing; // handles, guides and the ruler
     std::string press_handle;       // a handle pressed but not dragged (yet)
     std::string drag_handle;        // the handle being dragged
@@ -511,6 +512,30 @@ public:
                 double duration);
     void centre_on(double lon, double lat);
     void zoom_to_bbox(double west, double south, double east, double north);
+    /// The camera follows an object with a pose (globe_objects::has_pose: a model, a
+    /// sphere, a cone, a label): at each frame it looks at the object's origin as drawn (a
+    /// label on the ground: the ground under it) from range_m metres, with heading and tilt
+    /// (degrees; tilt 0 looks straight down), from where the object is then, with no lag.
+    /// Unset, they are as the camera sees the object now. turn: the heading counts from the
+    /// object's own (a cone's azimuth; a label has none), so the view turns as the object
+    /// does; else from north. Orbiting and zooming go round the object and change them;
+    /// panning, looking around, the arrow keys, a fly-to (a double click and the N, U and R
+    /// keys among them), a view state, Escape and removing the object (or making it again
+    /// without a pose) end it. duration: of the way there, as fly_to's (< 0 chooses one; 0
+    /// jumps). Throws std::invalid_argument, and follows as before, for an unknown id, an
+    /// object without a pose, a range not above 0, a heading not a number, or a tilt
+    /// outside 0 to 175.
+    void follow_object(const std::string& object_id, std::optional<double> range_m = std::nullopt,
+                       std::optional<double> heading = std::nullopt,
+                       std::optional<double> tilt = std::nullopt, bool turn = false,
+                       double duration = -1.0);
+    /// Stop following: the camera stays where it is.
+    void stop_following();
+    /// The object the camera follows, or "".
+    std::string followed_object() const;
+    /// Where the camera following the item looks: its origin as drawn, and its heading;
+    /// nothing for an item without a pose.
+    std::optional<globe_camera::FollowTarget> follow_target(const globe_objects::Item& item);
     SavedView view_state() const;
     void apply_view_state(const ViewState& state);
     bool is_loading() const;
