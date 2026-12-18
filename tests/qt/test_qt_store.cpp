@@ -20,6 +20,9 @@
 #include <QFileInfo>
 #include <QHostAddress>
 #include <QImage>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -491,6 +494,40 @@ TEST_CASE("QtHost: downloads into the store, with ETag and Expires; 404s recorde
     CHECK(server.requests == 4);
     host.shutdown();
     CHECK(open_store(path).tile_count() == 1);
+}
+
+TEST_CASE("QtHost: downloads over HTTP/1.1, where Qt tries IPv4 too when IPv6 does not answer") {
+    // Over HTTP/2, Qt tries a server's addresses one at a time, 30 s each: a server whose
+    // IPv6 address does not answer gives no tile before the 20 s timeout. Over HTTP/1.1 it
+    // tries IPv4 300 ms after IPv6. A local server cannot show it; the requests can.
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    TileServer server;
+    server.responses["/1/0/0.png"] = {200, "Content-Type: image/png\r\n", png_image()};
+    Answers answers;
+    mq::QtHost host([] {});
+    host.set_listener(&answers);
+    auto* network = host.findChild<QNetworkAccessManager*>();
+    REQUIRE(network != nullptr);
+    std::vector<QNetworkRequest> asked;
+    QObject::connect(network, &QNetworkAccessManager::finished,
+                     [&asked](QNetworkReply* reply) { asked.push_back(reply->request()); });
+
+    gd::StoreTile no_store = store_tile(dir.filePath(QStringLiteral("osm.gpkg")), osm(), 1, 0, 0);
+    no_store.store.clear();
+    host.fetch_tile(server.url("/1/0/0.png"), "MapGlobe test", no_store, 1);
+    host.fetch_image(server.url("/1/0/0.png"), "MapGlobe test",
+                     dir.filePath(QStringLiteral("0.png")).toStdString(), 2);
+    REQUIRE(wait_until([&] { return asked.size() >= 2 && answers.got.size() >= 2; }));
+    CHECK(answers.got[1] == "ready 4x4");
+    CHECK(answers.got[2] == "ready 4x4");
+    for (const QNetworkRequest& request : asked) {
+        // Qt allows HTTP/2 unless told not to
+        CHECK_FALSE(request.attribute(QNetworkRequest::Http2AllowedAttribute, true).toBool());
+        CHECK(request.header(QNetworkRequest::UserAgentHeader).toString() == "MapGlobe test");
+        CHECK(request.transferTimeout() == 20000);
+    }
+    host.shutdown();
 }
 
 TEST_CASE("QtHost: a 400 can count as missing, kept in memory only") {

@@ -302,6 +302,8 @@ int download(const QString& tiles_dir, const QString& name, const QCommandLinePa
             queue.pop_front();
             QNetworkRequest request(QUrl(QString::fromStdString(ts.tile_url(key.z, key.x, key.y))));
             request.setHeader(QNetworkRequest::UserAgentHeader, user_agent);
+            // HTTP/1.1, where Qt tries IPv4 too when IPv6 does not answer (as QtHost::get)
+            request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
             request.setTransferTimeout(20000);
             QNetworkReply* reply = network.get(request);
             in_flight += 1;

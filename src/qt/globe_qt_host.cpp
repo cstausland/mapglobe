@@ -372,6 +372,12 @@ QNetworkReply* QtHost::get(const std::string& url, const std::string& user_agent
     Q_UNUSED(user_agent);
 #else
     request.setHeader(QNetworkRequest::UserAgentHeader, QString::fromStdString(user_agent));
+    // HTTP/1.1: to a server with IPv4 and IPv6 addresses, Qt connects over both, IPv4
+    // 300 ms after IPv6, and keeps the first that answers. Over HTTP/2 it tries them one at
+    // a time, 30 s each, so a server whose IPv6 address does not answer gives no tile before
+    // the timeout below. The one shared connection HTTP/2 offers matters little for tiles.
+    // (The browser downloads with connections of its own.)
+    request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
 #endif
     request.setTransferTimeout(20000);
     return network_->get(request);
