@@ -294,6 +294,33 @@ TEST_CASE("tiles: no refining for Mercator beyond its limit") {
     CHECK(surface.should_refine(below, ctx));
 }
 
+TEST_CASE("tiles: a narrower field of view draws finer tiles") {
+    auto layer = mercator_layer("");
+    gt::SurfaceTiles surface;
+    use_layers(surface, {layer});
+    mapglobe::globe_camera::GlobeCamera camera;
+    camera.lon = 10.7;
+    camera.lat = 59.9;
+    camera.height = 20000.0;
+    camera.set_viewport(800.0, 600.0, 1.0);
+    long long frame = 0;
+    const auto deepest = [&](double fov) {
+        camera.fov_y = fov;
+        const gt::SelectionContext ctx(camera, 1.0, camera.near_far(0.0, 0.0).far_plane);
+        int z = 0;
+        for (const gt::SurfaceTile* tile : surface.select(ctx, ++frame)) {
+            z = std::max(z, tile->z);
+        }
+        return z;
+    };
+    const int at_40 = deepest(40.0);
+    CHECK(at_40 > 8);
+    // tan(20 degrees) / tan(5 degrees) = 4.2: a pixel shows a quarter as much, two levels
+    CHECK(deepest(10.0) == at_40 + 2);
+    CHECK(deepest(90.0) < at_40);
+    CHECK(deepest(40.0) == at_40);
+}
+
 TEST_CASE("tiles: the fill and caps under a Mercator layer") {
     auto layer = mercator_layer("");
     gt::SurfaceTiles surface;

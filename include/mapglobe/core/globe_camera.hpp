@@ -31,6 +31,13 @@ constexpr int MODE_ORBIT = 2;
 constexpr int MODE_LOOK = 3;
 constexpr int MODE_ZOOM = 4;
 
+/// The camera's field of view: the angle from the top of the view to its bottom, in degrees
+/// (the width follows from the view's shape). 40 by default; a scene takes 1 to 120
+/// (GlobeScene::set_field_of_view).
+constexpr double DEFAULT_FIELD_OF_VIEW = 40.0;
+constexpr double MIN_FIELD_OF_VIEW = 1.0;
+constexpr double MAX_FIELD_OF_VIEW = 120.0;
+
 constexpr double POLAR_START = 80.0; // latitude where panning lets the heading follow
 constexpr double POLAR_FULL = 88.0;  // latitude from where the heading follows fully
 
@@ -104,7 +111,7 @@ public:
     double height = 16000000.0;
     double heading = 0.0;
     double tilt = 0.0;
-    double fov_y = 40.0;
+    double fov_y = DEFAULT_FIELD_OF_VIEW; // vertical, degrees
     double view_width = 800.0; // logical pixels
     double view_height = 600.0;
     double pixel_ratio = 1.0;

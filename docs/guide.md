@@ -155,6 +155,59 @@ keeps the time: a bar at the bottom plays and pauses, has a slider and a speed, 
 *Follow*; a right click on an aircraft follows it too. The snapshot tool takes `--moving
 SECONDS` and `--follow`.
 
+## The field of view
+
+The camera sees 40° from the top of the view to its bottom. How much it sees across
+follows from the view's shape: about 52° in a 4:3 window, 66° in a 16:9 one.
+`set_field_of_view(degrees)` changes the angle, from 1° to 120°, and `field_of_view()`
+gives it.
+
+**What it changes.** The camera stays where it is. A smaller angle magnifies, as a long
+lens does, and a larger one shows more round the same middle. On its own the angle changes
+how much of the picture is seen, not its perspective, which comes from where the camera is.
+The look an angle is known for comes with the distance that goes with it. At a narrow angle
+the camera is farther off to show the same area, so mountains and depth flatten, as in a
+photograph taken with a long lens. At a wide angle it is nearer, and the ground close by
+looms large against the distance, as seen from a cockpit. The user gets there by zooming,
+as always.
+
+**Why the vertical angle.** A window made wider shows more at the sides and keeps what it
+shows from top to bottom, as the globe always has. With a horizontal angle, a window made
+wider would zoom in.
+
+**A setting, not part of the view.** `view_state()` has no angle, and `apply_view_state()`
+leaves it alone: a view saved at one angle shows more or less round the same middle at
+another, from the same place. Ranges stay distances: `fly_to`'s and `follow_object`'s are
+metres from the point looked at, whatever the angle, so at a narrow angle they show a
+smaller area. `zoom_to_bbox` fits its box at the angle in use. A new angle does not move
+the camera to keep the same area in view: that would show the change of perspective at
+once, but it would also make a setting move the camera, which surprises people.
+
+**What follows it.** What is measured in pixels stays in pixels: lines, symbols and labels
+keep their widths, and models their minimum size; picking takes the same few pixels round
+the pointer. The tiles' detail follows what a pixel shows: at a quarter of the angle a pixel
+shows a quarter as much, and tiles two levels finer are loaded for the same place. The
+graticule's spacing follows the area in view. Looking around turns the view by the angle
+for a drag across its height, and an arrow key moves it a tenth of the view, so both feel
+the same at any angle. The wheel, the right button and plus and minus zoom by moving the
+camera, as before.
+
+**Offering it in an application.** The angle is meant as an application's setting: a field
+in its settings window, saved with its other settings. It is not meant for a key or the
+wheel: zooming moves the camera, as people expect of a globe, and a second kind of zoom on
+a key would be taken for it. Keep 40° as the default, so that nothing changes for users who
+leave it alone. A choice of about 15° to 90° covers what a user would want for a look:
+flatter at the low end, wide at the high end. Label it with its direction, for example
+"Field of view (vertical)", in degrees. Below about 10° the view is a telescope. Seen from
+far off, it needs tiles many levels down, which take longer to come.
+
+**What it is not.** A view through a sensor's cone, or binoculars that narrow the view for
+a moment, would set the angle from the cone or on a key and put it back afterwards. They can
+be built on the same call, in the application.
+
+The demo's *View, Field of view* tries a few angles, and the snapshot tool takes
+`--field-of-view DEGREES`.
+
 ## The stars
 
 The stars are the Yale Bright Star Catalogue, bundled, drawn behind the globe where the sky

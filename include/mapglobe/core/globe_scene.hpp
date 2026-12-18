@@ -490,6 +490,15 @@ public:
     /// std::invalid_argument for 0 or less, or not finite).
     void set_vertical_exaggeration(double factor);
     double vertical_exaggeration() const;
+    /// The camera's field of view: the angle from the top of the view to its bottom, in
+    /// degrees (40 by default); the width follows from the view's shape. The camera stays
+    /// where it is: a smaller angle magnifies, a larger one shows more round the same
+    /// middle. It is a setting, not part of the view: view_state and apply_view_state leave
+    /// it alone, and ranges (fly_to's, follow_object's) stay distances. Throws
+    /// std::invalid_argument outside 1 to 120 (globe_camera::MIN_FIELD_OF_VIEW,
+    /// MAX_FIELD_OF_VIEW), and keeps the angle it had.
+    void set_field_of_view(double degrees);
+    double field_of_view() const;
     /// The sun's direction (ECEF) for the next frame: for the time, or following the
     /// camera.
     Vec3 sun_direction() const;

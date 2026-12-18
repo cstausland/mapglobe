@@ -439,6 +439,8 @@ PYBIND11_MODULE(_qt, m) {
         .def("heights_root", &mq::GlobeView::heights_root)
         .def("set_vertical_exaggeration", &mq::GlobeView::set_vertical_exaggeration)
         .def("vertical_exaggeration", &mq::GlobeView::vertical_exaggeration)
+        .def("set_field_of_view", &mq::GlobeView::set_field_of_view)
+        .def("field_of_view", &mq::GlobeView::field_of_view)
         .def("set_double_click_zoom", &mq::GlobeView::set_double_click_zoom)
         .def("set_inertia", &mq::GlobeView::set_inertia)
         .def("set_keep_north", &mq::GlobeView::set_keep_north)

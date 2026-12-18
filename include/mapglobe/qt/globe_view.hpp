@@ -380,6 +380,13 @@ public:
     /// true (throws std::invalid_argument for 0 or less, or not finite).
     void set_vertical_exaggeration(double factor);
     double vertical_exaggeration() const;
+    /// The camera's field of view: the angle from the top of the view to its bottom, in
+    /// degrees (40 by default); the width follows from the view's shape. The camera stays
+    /// where it is: a smaller angle magnifies, a larger one shows more round the same
+    /// middle. A setting for the application to keep, not part of the view state (throws
+    /// std::invalid_argument outside 1 to 120).
+    void set_field_of_view(double degrees);
+    double field_of_view() const;
     /// The stars behind the globe, off by default: the bundled catalogue (or the one given
     /// to set_star_catalogue), drawn where the sky is dark, everywhere with the sky off.
     /// brightness: 1 as their magnitudes say, more to show fainter ones; nothing keeps it

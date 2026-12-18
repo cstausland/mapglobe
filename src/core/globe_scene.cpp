@@ -1262,6 +1262,23 @@ double GlobeScene::vertical_exaggeration() const {
     return heights.exaggeration();
 }
 
+void GlobeScene::set_field_of_view(double degrees) {
+    if (!(degrees >= globe_camera::MIN_FIELD_OF_VIEW &&
+          degrees <= globe_camera::MAX_FIELD_OF_VIEW)) {
+        throw std::invalid_argument("the field of view must be from 1 to 120 degrees");
+    }
+    if (degrees == camera.fov_y) {
+        return;
+    }
+    camera.fov_y = degrees; // read by every frame, pick and drag from now on
+    host.request_redraw();
+    listener->view_changed();
+}
+
+double GlobeScene::field_of_view() const {
+    return camera.fov_y;
+}
+
 void GlobeScene::set_night_brightness(double brightness) {
     if (!globe_light::valid_fraction(brightness)) {
         throw std::invalid_argument("the night's brightness must be from 0 to 1");

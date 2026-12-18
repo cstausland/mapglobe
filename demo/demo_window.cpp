@@ -192,6 +192,19 @@ void DemoWindow::build_menus() {
         connect(action, &QAction::triggered, this,
                 [this, factor]() { view().set_vertical_exaggeration(factor); });
     }
+    // The camera's angle from the top of the view to its bottom: an application's
+    // setting, here in a menu to try it
+    QMenu* field_of_view = view_menu->addMenu(QStringLiteral("Field of view"));
+    auto* angles = new QActionGroup(this);
+    for (int degrees : {10, 20, 30, 40, 60, 90}) {
+        QAction* action = field_of_view->addAction(QStringLiteral("%1°%2").arg(degrees).arg(
+            degrees == 40 ? QStringLiteral(" (default)") : QString()));
+        action->setCheckable(true);
+        action->setChecked(degrees == 40);
+        angles->addAction(action);
+        connect(action, &QAction::triggered, this,
+                [this, degrees]() { view().set_field_of_view(degrees); });
+    }
     QMenu* sky_height = view_menu->addMenu(QStringLiteral("Sky height"));
     auto* heights = new QActionGroup(this);
     for (int scale : {1, 2, 4, 8}) {

@@ -136,6 +136,41 @@ class WidgetChecks:
             self.assertAlmostEqual(got[name], state[name], places=6)
         self.assertFalse(got["lit"])
 
+    def test_field_of_view(self):
+        changed = Recorder(self.globe.viewChanged)
+        self.assertEqual(self.globe.field_of_view(), 40.0)
+        lon, lat = VIEW["lon"], VIEW["lat"]
+        self.globe.add_object(self.impl.ShapeItem(
+            [[[lon - 2.0, lat + 0.5], [lon + 2.0, lat + 0.5]]], colour="#ff0000", width=6.0),
+            "line")
+
+        def above_middle():
+            """How far above the middle the red line is drawn, in logical pixels."""
+            image = self.settle()
+            x = image.width() // 2
+            rows = [y for y in range(image.height())
+                    if image.pixelColor(x, y).name() == "#ff0000"]
+            self.assertTrue(rows)
+            return (image.height() / 2 - sum(rows) / len(rows)) * WIDTH / image.width()
+
+        at_40 = above_middle()
+        before = self.globe.view_state()
+        self.globe.set_field_of_view(20.0)
+        self.assertEqual(self.globe.field_of_view(), 20.0)
+        self.assertTrue(changed.calls)
+        # The camera stays where it is, and a smaller angle magnifies
+        self.assertEqual(self.globe.view_state(), before)
+        magnified = math.tan(math.radians(20.0)) / math.tan(math.radians(10.0))
+        self.assertAlmostEqual(above_middle() / at_40, magnified, delta=0.03)
+        # A setting, not part of the view
+        self.assertNotIn("field_of_view", before)
+        self.globe.apply_view_state({"lon": 10.0, "lat": 50.0, "height": 1.0e6})
+        self.assertEqual(self.globe.field_of_view(), 20.0)
+        for wrong in (0.5, 121.0, math.nan):
+            with self.assertRaises(ValueError):
+                self.globe.set_field_of_view(wrong)
+        self.assertEqual(self.globe.field_of_view(), 20.0)
+
     def test_lighting_key(self):
         changed = Recorder(self.globe.viewChanged)
         key(self.globe, Qt.Key.Key_L)

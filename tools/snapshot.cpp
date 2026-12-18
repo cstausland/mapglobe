@@ -12,6 +12,7 @@
 //       [--terrain] [--heights folder] [--sun-follows-camera] [--night 0.35] [--shading 1]
 //       [--no-shadows] [--shadow-distance 0] [--exaggeration 1] [--volumes] [--volume-trial]
 //       [--volume-frame lonlat|local|polar] [--moving 120] [--follow] [--time-frames 0]
+//       [--field-of-view 40]
 //
 // Waits until every tile the view asks for is loaded, then saves the frame. With
 // QSG_RHI_PREFER_SOFTWARE_RENDERER=1 it draws on WARP (Direct3D 11 in software).
@@ -28,6 +29,7 @@
 // says (lonlat, local, or polar: as a radar sees it). --moving S adds the moving aircraft
 // with their trails, sensors and labels as they are S seconds into the play
 // (demo_moving.hpp, MOVING_VIEW), and --follow has the camera follow the first from behind.
+// --field-of-view the camera's angle from the top of the view to its bottom, in degrees.
 // --time-frames N draws N more
 // frames once everything is loaded and prints the mean time of one, read back (so the GPU's
 // time is in it).
@@ -141,6 +143,7 @@ int main(int argc, char* argv[]) {
     const auto no_shadows = flag("no-shadows");
     const auto shadow_distance = value("shadow-distance", "0");
     const auto exaggeration = value("exaggeration", "1");
+    const auto field_of_view = value("field-of-view", "40");
     const auto night = value("night", "");
     const auto shading = value("shading", "");
     const auto volumes = flag("volumes");
@@ -183,6 +186,7 @@ int main(int argc, char* argv[]) {
     view.set_shadows(!parser.isSet(no_shadows));
     view.set_shadow_distance(parser.value(shadow_distance).toDouble());
     view.set_vertical_exaggeration(parser.value(exaggeration).toDouble());
+    view.set_field_of_view(parser.value(field_of_view).toDouble());
     if (parser.value(feather).toDouble() >= 0.0) {
         view.set_pole_feather(parser.value(feather).toDouble());
     }

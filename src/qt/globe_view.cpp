@@ -949,6 +949,14 @@ double GlobeView::vertical_exaggeration() const {
     return scene_->vertical_exaggeration();
 }
 
+void GlobeView::set_field_of_view(double degrees) {
+    scene_->set_field_of_view(degrees);
+}
+
+double GlobeView::field_of_view() const {
+    return scene_->field_of_view();
+}
+
 globe_stars::Catalogue bundled_star_catalogue() {
     QFile file(DATA_DIR + QStringLiteral("/bsc5_stars.csv"));
     if (!file.open(QIODevice::ReadOnly)) {

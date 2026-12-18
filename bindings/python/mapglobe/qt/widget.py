@@ -670,6 +670,17 @@ class GlobeWidget(QWidget):
     def vertical_exaggeration(self):
         return self.globe.vertical_exaggeration()
 
+    def set_field_of_view(self, degrees):
+        """The camera's field of view: the angle from the top of the view to its bottom,
+        in degrees (40 by default); the width follows from the view's shape. The camera
+        stays where it is: a smaller angle magnifies, a larger one shows more round the
+        same middle. A setting for the application to keep, not part of view_state.
+        ValueError outside 1 to 120."""
+        self.globe.set_field_of_view(degrees)
+
+    def field_of_view(self):
+        return self.globe.field_of_view()
+
     def set_depth_slicing(self, mode, max_ratio):
         """DEPTH_RANGE or DEPTH_CLEAR (mapglobe.qt._qt), and the largest far / near
         of a slice with the whole depth range."""
