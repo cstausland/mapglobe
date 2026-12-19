@@ -1,15 +1,19 @@
 // The MapGlobe demo window: the globe with
 // menus for layers, places, test views, test objects and points, a frame rate
-// measurement, and the controls; and a playback bar for the moving aircraft, whose time is
-// the window's own (a timer and a slider), the camera following one.
+// measurement, and the controls; and a playback bar for the moving aircraft and the
+// satellite's camera, whose time is the window's own (a timer and a slider), the camera
+// following one of them. The satellite camera's view is drawn off the screen and shown in
+// a corner.
 
 #pragma once
 
 #include <mapglobe/core/globe_objects.hpp>
 #include <mapglobe/qt/globe_widget.hpp>
+#include <mapglobe/qt/offscreen_globe.hpp>
 
 #include <QElapsedTimer>
 #include <QMainWindow>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -41,6 +45,9 @@ public:
     void add_test_volume(const std::string& frame = "lonlat");
     /// The moving aircraft, with their trails, sensors and labels, playing (Tests menu).
     void add_test_moving();
+    /// The satellite with its camera, its orbit and the ground it has seen, playing; the
+    /// camera's view in the top left corner (Tests menu).
+    void add_test_sensor();
     /// Fly to a place of the Go to menu, by its name. Returns false for none of that name.
     bool go_to_place(const QString& name);
     /// The frame rate here: the view swings to the sides and back, without moving. The result
@@ -48,6 +55,7 @@ public:
     void measure_frame_rate_here();
 
 private:
+    QString tiles_dir_;
     qt::GlobeWidget* globe_;
     QLabel* status_label_;
     QLabel* object_label_;
@@ -73,6 +81,10 @@ private:
     QTimer* play_timer_ = nullptr;
     QElapsedTimer play_clock_;
     double play_time_ = 0.0; // seconds into the play
+    bool moving_on_ = false; // the aircraft are shown
+    bool sensor_on_ = false; // the satellite is
+    // The satellite camera's view, drawn off the screen
+    std::unique_ptr<qt::OffscreenGlobe> camera_;
 
     qt::GlobeView& view() { return globe_->view(); }
     void build_menus();
@@ -91,8 +103,12 @@ private:
     void set_playing(bool on);
     /// The timer's tick: the time on by the time since the last, times the speed.
     void play_tick();
-    /// Everything moving where it is at this time: poses and trails, in two calls.
+    /// Everything moving where it is at this time: poses and trails, in two calls; the
+    /// satellite's pose, the ground it has seen, and its camera's view.
     void set_play_time(double seconds);
+    /// The satellite camera's view at a pose (eye, centre line, up; ECEF), with the angle it
+    /// looks to the side, in the top left corner.
+    void show_camera_view(Vec3 eye, Vec3 forward, Vec3 up, double look);
     /// The camera follows an aircraft: from behind, turning with it, or north up.
     void follow_aircraft(const std::string& name, bool from_behind);
     void sync_follow();

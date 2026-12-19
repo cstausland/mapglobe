@@ -175,4 +175,38 @@ inline std::string demo_aircraft_file() {
     return path;
 }
 
+/// The satellite's file (a .glb): a body in gold foil, two solar panels and a camera under
+/// it (glTF's -Y); written the first time, empty if it could not be saved.
+inline std::string demo_satellite_file() {
+    static std::string path;
+    if (!path.empty()) {
+        return path;
+    }
+    namespace gw = gltf_writer;
+    gw::Model m;
+    gw::Material foil;
+    foil.base_colour = {0.85, 0.66, 0.25, 1.0};
+    gw::Material panel;
+    panel.base_colour = {0.08, 0.12, 0.35, 1.0};
+    gw::Material dark;
+    dark.base_colour = {0.15, 0.15, 0.17, 1.0};
+    m.materials = {foil, panel, dark};
+    m.meshes.push_back(gw::box({1.6f, 1.6f, 2.4f}, {0.0f, 0.0f, 0.0f}, 0));   // the body
+    m.meshes.push_back(gw::box({5.0f, 0.06f, 1.6f}, {0.0f, 0.0f, 0.0f}, 1));  // a panel
+    m.meshes.push_back(gw::box({0.6f, 0.5f, 0.6f}, {0.0f, -0.25f, 0.0f}, 2)); // the camera
+    const auto node = [](const char* name, int mesh, std::array<double, 3> at) {
+        gw::Node n;
+        n.name = name;
+        n.mesh = mesh;
+        n.translation = at;
+        return n;
+    };
+    m.nodes = {node("satellite", 0, {0.0, 0.0, 0.0}), node("left panel", 1, {3.4, 0.4, 0.0}),
+               node("right panel", 1, {-3.4, 0.4, 0.0}), node("camera", 2, {0.0, -0.8, 0.4})};
+    m.nodes[0].children = {1, 2, 3};
+    m.roots = {0};
+    path = written_model(m, "mapglobe-demo-satellite.glb");
+    return path;
+}
+
 } // namespace mapglobe::demo

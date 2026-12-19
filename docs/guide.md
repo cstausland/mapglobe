@@ -352,6 +352,36 @@ texture is refused.
 stage before them has more. An application that models a detector turns them into linear
 values and adds its own exposure and noise.
 
+**A satellite's camera.** The demo's *Tests* menu has a made-up satellite passing over
+northern Norway 700 km up (`tools/demo_sensor.hpp`). Its camera looks down, swung up to 25
+degrees to either side of the track, with the top of its frame ahead along the track. At
+each tick the demo:
+
+- places an `OffscreenGlobe`'s camera at the satellite with `set_camera_pose(eye, forward,
+  up)`: the satellite's position, the camera's centre line, and the track as up;
+- draws a frame with `render(false)`, and shows it in a corner of the window with
+  `set_overlay`;
+- moves the satellite's model and a `ConeItem` with a rectangle of the camera's angles,
+  whose footprint is the frame on the ground;
+- gives the ground seen so far, a `GridItem` coloured by the time it was first seen, its
+  new values (`set_grid_values`).
+
+The snapshot tool takes `--sensor SECONDS`.
+
+## Several globes in one program
+
+A program can show several globes: widgets in one window or in several, and
+`OffscreenGlobe`s. They share what can be shared:
+
+- a tile that several views want is downloaded, saved and decoded once;
+- each store file has one writer, and one connection for each reading thread, for all of
+  them;
+- views with the same height sources share one height layer;
+- a model file is read and parsed once.
+
+What each one shows is its own: its layers, objects, camera and look, and its textures and
+buffers on the GPU (separate windows cannot share those).
+
 ## The stars
 
 The stars are the Yale Bright Star Catalogue, bundled, drawn behind the globe where the sky

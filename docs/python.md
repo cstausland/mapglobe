@@ -174,6 +174,18 @@ rgba, ranges = sensor.render()       # (768, 1024, 4) uint8 and (768, 1024) floa
 gives `None` for them. `render_image()` and `save_image(path)` give the colour as a
 `QImage` and save it.
 
+A camera on a satellite, looking 15 degrees to the right of its track, with the top of its
+frame ahead along the track. `eye`, `vertical` (the local up) and `track` (level, along the
+track) are the application's own, as NumPy vectors in ECEF:
+
+```python
+look = np.radians(15.0)
+right = np.cross(track, vertical)                   # level, to the right of the track
+forward = -np.cos(look) * vertical + np.sin(look) * right
+sensor.set_field_of_view(4.0)                       # from the top of the frame to its bottom
+sensor.set_camera_pose(eye, forward, track)         # the top of the frame ahead
+```
+
 ## The height layer
 
 `mapglobe.heights` needs neither Qt nor PySide6. It has the height sources, `prepare`

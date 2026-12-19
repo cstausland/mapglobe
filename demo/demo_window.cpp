@@ -1,9 +1,11 @@
 #include "demo_window.hpp"
 
+#include "demo_camera_view.hpp"
 #include "demo_model.hpp"
 #include "demo_moving.hpp"
 #include "demo_objects.hpp"
 #include "demo_picture.hpp"
+#include "demo_sensor.hpp"
 #include "demo_volume.hpp"
 
 #include <mapglobe/core/globe_math.hpp>
@@ -52,7 +54,7 @@ const char* CONTROLS_HELP = R"(Mouse (as in Google Earth)
   Shift + wheel: tilt
   Double click: zoom in on that point; double right click: zoom out
 
-Following an aircraft (Tests: Moving; or right click one)
+Following an aircraft (Tests: Moving; or right click one) or the satellite
   Orbiting and zooming go round it; panning, looking around, the arrows,
   a double click, N, U, R or Esc stop it
 
@@ -108,7 +110,7 @@ globe_scene::ViewState view_of(double lon, double lat, double height, double hea
 
 } // namespace
 
-DemoWindow::DemoWindow(const QString& tiles_dir) {
+DemoWindow::DemoWindow(const QString& tiles_dir) : tiles_dir_(tiles_dir) {
     setWindowTitle(QStringLiteral("MapGlobe demo (C++)"));
     globe_ = new qt::GlobeWidget(tiles_dir, {}, this);
     setCentralWidget(globe_);
@@ -290,6 +292,10 @@ void DemoWindow::build_menus() {
     QAction* moving = tests_menu->addAction(QStringLiteral(
         "Moving: aircraft on loops with trails, sensors and labels (play; follow one)"));
     connect(moving, &QAction::triggered, this, [this]() { add_test_moving(); });
+    QAction* sensor = tests_menu->addAction(QStringLiteral(
+        "Sensor: a satellite's camera swung from side to side, its view drawn off the screen "
+        "(play)"));
+    connect(sensor, &QAction::triggered, this, [this]() { add_test_sensor(); });
     QAction* points =
         tests_menu->addAction(QStringLiteral("Points: 100 000 random points on the ground"));
     connect(points, &QAction::triggered, this, [this]() { add_test_points(); });
@@ -322,6 +328,9 @@ void DemoWindow::layers_changed() {
         }
     }
     view().set_layers(names);
+    if (camera_) {
+        camera_->view().set_layers(names);
+    }
 }
 
 void DemoWindow::sync_actions() {
@@ -387,11 +396,50 @@ void DemoWindow::add_test_volume(const std::string& frame) {
 
 void DemoWindow::add_test_moving() {
     add_tests(moving_objects(demo_aircraft_file(), play_time_));
+    moving_on_ = true;
     view().apply_view_state(
         view_of(MOVING_VIEW[0], MOVING_VIEW[1], MOVING_VIEW[2], MOVING_VIEW[3], MOVING_VIEW[4]));
     playback_->show();
     set_play_time(play_time_);
     set_playing(true);
+}
+
+void DemoWindow::add_test_sensor() {
+    static_assert(PASS_SECONDS == PLAY_SECONDS, "the pass is played on the same bar");
+    add_tests(sensor_objects(demo_satellite_file(), play_time_));
+    sensor_on_ = true;
+    if (!camera_) {
+        // Its frame in the window's device pixels, at the window's ratio
+        const double ratio = devicePixelRatioF();
+        camera_ = std::make_unique<qt::OffscreenGlobe>(
+            static_cast<int>(std::lround(CAMERA_WIDTH * ratio)),
+            static_cast<int>(std::lround(CAMERA_HEIGHT * ratio)), ratio, tiles_dir_);
+        if (!camera_->is_valid()) {
+            show_message(QStringLiteral("Sensor"),
+                         QStringLiteral("The camera's view cannot be drawn off the screen: %1")
+                             .arg(QString::fromStdString(camera_->error())));
+        }
+        camera_->view().set_field_of_view(CAMERA_FIELD);
+    }
+    camera_->view().set_layers(view().layer_names());
+    camera_->view().set_terrain(view().terrain());
+    view().apply_view_state(
+        view_of(SENSOR_VIEW[0], SENSOR_VIEW[1], SENSOR_VIEW[2], SENSOR_VIEW[3], SENSOR_VIEW[4]));
+    playback_->show();
+    set_play_time(play_time_);
+    set_playing(true);
+}
+
+void DemoWindow::show_camera_view(Vec3 eye, Vec3 forward, Vec3 up, double look) {
+    if (!camera_ || !camera_->is_valid()) {
+        return;
+    }
+    camera_->view().set_camera_pose(eye, forward, up);
+    const QImage image =
+        camera_overlay(camera_->render(false).image(), look, camera_->pixel_ratio());
+    if (!image.isNull()) {
+        view().set_overlay("camera", image, "top-left");
+    }
 }
 
 void DemoWindow::build_playback() {
@@ -419,14 +467,19 @@ void DemoWindow::build_playback() {
     playback_->addWidget(speed_box_);
     follow_box_ = new QCheckBox(QStringLiteral("Follow"), playback_);
     follow_box_->setToolTip(QStringLiteral("The camera follows the aircraft last clicked (or the "
-                                           "first) from behind"));
+                                           "first, or the satellite) from behind"));
     connect(follow_box_, &QCheckBox::toggled, this, [this](bool on) {
         if (!on) {
             view().stop_following();
             return;
         }
         const std::string chosen = moving_aircraft(highlighted_.toStdString());
-        follow_aircraft(chosen.empty() ? std::string(LOOPS[0].name) : chosen, true);
+        if (!chosen.empty() || (moving_on_ && !sensor_on_)) {
+            follow_aircraft(chosen.empty() ? std::string(LOOPS[0].name) : chosen, true);
+        } else if (sensor_on_) {
+            view().follow_object("satellite", 30000.0, 30.0, 70.0, true);
+            sync_follow();
+        }
     });
     playback_->addWidget(follow_box_);
     playback_->hide();
@@ -456,12 +509,28 @@ void DemoWindow::play_tick() {
 
 void DemoWindow::set_play_time(double seconds) {
     play_time_ = seconds;
-    const MovingState state = moving_state(seconds);
-    try {
-        view().set_object_poses(state.ids, state.poses);
-        view().set_object_ranges(state.trails, state.froms, state.tos);
-    } catch (const std::invalid_argument&) {
-        set_playing(false); // the aircraft were removed
+    if (moving_on_) {
+        const MovingState state = moving_state(seconds);
+        try {
+            view().set_object_poses(state.ids, state.poses);
+            view().set_object_ranges(state.trails, state.froms, state.tos);
+        } catch (const std::invalid_argument&) {
+            moving_on_ = false; // the aircraft were removed
+        }
+    }
+    if (sensor_on_) {
+        const SensorState state = sensor_state(seconds);
+        try {
+            view().set_object_poses(state.ids, state.poses);
+            view().set_grid_values("seen", state.seen);
+            show_camera_view(state.eye, state.forward, state.up, state.look);
+        } catch (const std::invalid_argument&) {
+            sensor_on_ = false; // the satellite was removed
+            view().remove_overlay("camera");
+        }
+    }
+    if (!moving_on_ && !sensor_on_) {
+        set_playing(false);
     }
     const QSignalBlocker blocker(time_slider_);
     time_slider_->setValue(static_cast<int>(std::lround(seconds * 10.0)));
@@ -544,6 +613,10 @@ void DemoWindow::add_test_points() {
 void DemoWindow::remove_test_objects() {
     set_playing(false);
     playback_->hide();
+    moving_on_ = false;
+    sensor_on_ = false;
+    view().remove_overlay("camera");
+    camera_.reset();
     view().remove_lines("test flight path");
     view().remove_points("test points");
     for (const std::string& object_id : test_object_ids_) {

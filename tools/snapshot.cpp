@@ -13,7 +13,7 @@
 //       [--terrain] [--heights folder] [--sun-follows-camera] [--night 0.35] [--shading 1]
 //       [--no-shadows] [--shadow-distance 0] [--exaggeration 1] [--volumes] [--volume-trial]
 //       [--volume-frame lonlat|local|polar] [--moving 120] [--follow] [--time-frames 0]
-//       [--field-of-view 40]
+//       [--field-of-view 40] [--sensor 300]
 //
 // Waits until every tile the view asks for is loaded, then saves the frame. With
 // QSG_RHI_PREFER_SOFTWARE_RENDERER=1 it draws on WARP (Direct3D 11 in software).
@@ -30,6 +30,9 @@
 // says (lonlat, local, or polar: as a radar sees it). --moving S adds the moving aircraft
 // with their trails, sensors and labels as they are S seconds into the play
 // (demo_moving.hpp, MOVING_VIEW), and --follow has the camera follow the first from behind.
+// --sensor S adds the satellite with its camera's cone, its orbit and the ground its camera
+// has seen, as they are S seconds into the pass (demo_sensor.hpp, SENSOR_VIEW), and the
+// camera's view, drawn off the screen, in the top left corner.
 // --field-of-view the camera's angle from the top of the view to its bottom, in degrees.
 // --roll turns the picture about the line of sight (degrees, the right side lowered); a
 // height beyond 8 Earth radii is kept as given.
@@ -40,14 +43,17 @@
 // heights.json with their store files in its heights/ (else the tiles folder's, or the
 // bundled ones, downloaded).
 
+#include "demo_camera_view.hpp"
 #include "demo_model.hpp"
 #include "demo_moving.hpp"
 #include "demo_objects.hpp"
 #include "demo_picture.hpp"
+#include "demo_sensor.hpp"
 #include "demo_volume.hpp"
 
 #include <mapglobe/core/globe_depth.hpp>
 #include <mapglobe/qt/globe_widget.hpp>
+#include <mapglobe/qt/offscreen_globe.hpp>
 
 #include <QApplication>
 #include <QCommandLineParser>
@@ -156,6 +162,7 @@ int main(int argc, char* argv[]) {
     const auto moving = value("moving", "");
     const auto follow_first = flag("follow");
     const auto time_frames = value("time-frames", "0");
+    const auto sensor = value("sensor", "");
     parser.process(app);
     if (parser.positionalArguments().size() != 1) {
         parser.showHelp(1);
@@ -281,6 +288,13 @@ int main(int argc, char* argv[]) {
             view.add_object(item, object_id);
         }
     }
+    if (!parser.value(sensor).isEmpty()) {
+        const std::string model = mapglobe::demo::demo_satellite_file();
+        for (const auto& [object_id, item] :
+             mapglobe::demo::sensor_objects(model, parser.value(sensor).toDouble())) {
+            view.add_object(item, object_id);
+        }
+    }
     const int mode = parser.value(depth_mode) == QLatin1String("clear")
                          ? mapglobe::globe_depth::DEPTH_CLEAR
                          : mapglobe::globe_depth::DEPTH_RANGE;
@@ -302,6 +316,27 @@ int main(int argc, char* argv[]) {
     if (parser.isSet(follow_first) && !parser.value(moving).isEmpty()) {
         view.follow_object(mapglobe::demo::LOOPS[0].name, mapglobe::demo::FOLLOW_RANGE,
                            mapglobe::demo::FOLLOW_HEADING, mapglobe::demo::FOLLOW_TILT, true, 0.0);
+    }
+    if (!parser.value(sensor).isEmpty()) {
+        // The satellite camera's view, drawn off the screen at the widget's pixel ratio
+        namespace demo = mapglobe::demo;
+        const double ratio = globe.devicePixelRatioF();
+        mapglobe::qt::OffscreenGlobe camera(
+            static_cast<int>(std::lround(demo::CAMERA_WIDTH * ratio)),
+            static_cast<int>(std::lround(demo::CAMERA_HEIGHT * ratio)), ratio, parser.value(tiles));
+        if (!camera.is_valid()) {
+            std::fprintf(stderr, "the camera's view cannot be drawn: %s\n", camera.error().c_str());
+            return 1;
+        }
+        camera.view().set_layers(view.layer_names());
+        camera.view().set_terrain(view.terrain());
+        camera.view().set_field_of_view(demo::CAMERA_FIELD);
+        const demo::SensorState pass = demo::sensor_state(parser.value(sensor).toDouble());
+        camera.view().set_camera_pose(pass.eye, pass.forward, pass.up);
+        camera.settle();
+        view.set_overlay("camera",
+                         demo::camera_overlay(camera.render(false).image(), pass.look, ratio),
+                         "top-left");
     }
 
     QImage image = globe.render_image();

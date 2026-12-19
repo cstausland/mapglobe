@@ -9,13 +9,19 @@ widget.
 - **Terrain** from height tiles (AWS's Terrarium tiles, or GeoPackages of heights made
   with GDAL) over the EGM2008 geoid, with vertical exaggeration.
 - **Objects**: lines, walls, fills with holes, prisms, symbols, labels, icons, point sets
-  of millions, meshes, spheres and ellipsoids, cones, images, grids of coloured cells,
-  3D grids seen through as clouds (a radar's volume scan, weather, ash), glTF models,
-  corridors, and ready-made outlines (circle, ellipse, sector, annulus).
+  of millions, meshes, spheres and ellipsoids (with a picture on them: the Moon), cones,
+  images, grids of coloured cells, 3D grids seen through as clouds (a radar's volume
+  scan, weather, ash), glTF models, corridors, and ready-made outlines (circle, ellipse,
+  sector, annulus).
   They can be picked, dragged by handles and measured with a ruler.
 - **Things that move**: models, spheres, cones and labels moved at each tick of the
-  application's own clock without being built again, tracks drawn up to the moment shown,
-  and the camera following an object.
+  application's own clock without being built again, meshes and lines (orbits) moved as a
+  whole, lines of sight and point sets given anew, grids given new values, tracks drawn up
+  to the moment shown, and the camera following an object.
+- **Views from anywhere**: the camera placed by the application (with a roll, out beyond
+  the Moon, fields of view down to 0.01 degrees), frames drawn off the screen with each
+  pixel's distance from the eye (a sensor's images), and several globes in one program
+  sharing their downloads.
 - **Two looks**: a flat one, with a map's exact colours, and a lit one, with the sun,
   the atmosphere, shadows, night and the stars of the Yale Bright Star Catalogue.
 - **A height layer without Qt**: the heights of an area or of points from the same
@@ -55,7 +61,7 @@ app.exec()
 The package has three parts:
 
 - `mapglobe`: the objects and outlines, without Qt;
-- `mapglobe.qt`: `GlobeWidget`, a `QWidget`, with the objects too;
+- `mapglobe.qt`: `GlobeWidget`, a `QWidget`, and `OffscreenGlobe`, with the objects too;
 - `mapglobe.heights`: the height layer, without Qt.
 
 ```python
