@@ -617,6 +617,62 @@ class CppWidgetTest(WidgetChecks, unittest.TestCase):
             with self.assertRaises(ValueError):
                 refused()
 
+    def test_offscreen_globe(self):
+        """An offscreen globe at the widget's size in pixels and its pixel ratio draws the
+        widget's frame to the pixel, and each pixel's distance from the eye."""
+        impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
+        import numpy
+        # A yellow plate 20 km up under the camera, a red line on the ground north of it
+        plate = impl.MeshItem([[lon - 1.0, lat - 0.2, 20000.0], [lon + 1.0, lat - 0.2, 20000.0],
+                               [lon + 1.0, lat + 0.4, 20000.0], [lon - 1.0, lat + 0.4, 20000.0]],
+                              [[0, 1, 2], [0, 2, 3]], colours=["#ffff00"], lit=False,
+                              altitude_mode="ellipsoid")
+        line = impl.ShapeItem([[[lon - 2.0, lat + 1.0], [lon + 2.0, lat + 1.0]]],
+                              colour="#ff0000", width=3.0)
+        self.globe.add_object(plate, "plate")
+        self.globe.add_object(line, "line")
+        self.settle()
+        for _ in range(400):
+            if not self.globe.is_busy():
+                break
+            app.processEvents()
+            QThread.msleep(5)
+            image = self.globe.render_image()
+        image = self.globe.render_image().convertToFormat(QImage.Format.Format_RGBA8888)
+        width, height = image.width(), image.height()
+        shown = numpy.frombuffer(bytes(image.constBits()), numpy.uint8).reshape(
+            height, image.bytesPerLine())[:, :width * 4].reshape(height, width, 4)
+
+        offscreen = impl.OffscreenGlobe(width, height, width / WIDTH)
+        self.assertTrue(offscreen.is_valid(), offscreen.error())
+        self.assertEqual(offscreen.size(), (width, height))
+        offscreen.apply_view_state(VIEW)
+        offscreen.add_object(plate, "plate")
+        offscreen.add_object(line, "line")
+        self.assertTrue(offscreen.settle())
+        rgba, ranges = offscreen.render()
+        self.assertEqual(rgba.shape, (height, width, 4))
+        self.assertEqual(rgba.dtype, numpy.uint8)
+        differ = numpy.any(rgba != shown, axis=2)
+        self.assertEqual(int(differ.sum()), 0, "pixels that differ from the widget's")
+        # The distances: the plate's 380 km, in the corners the ground's, nowhere infinite
+        self.assertEqual(ranges.shape, (height, width))
+        self.assertEqual(ranges.dtype, numpy.float32)
+        self.assertTrue(numpy.isfinite(ranges).all())
+        self.assertAlmostEqual(float(ranges[height // 2, width // 2]), 380000.0, delta=1000.0)
+        self.assertGreater(float(ranges[10, 10]), 420000.0)
+        self.assertLess(float(ranges[10, 10]), 520000.0)
+        self.assertEqual(tuple(rgba[height // 2, width // 2]), (255, 255, 0, 255))
+        # Colour alone, as an image; another size; refused sizes
+        rgba, ranges = offscreen.render(False)
+        self.assertIsNone(ranges)
+        self.assertEqual(offscreen.render_image().size().toTuple(), (width, height))
+        offscreen.set_size(64, 48)
+        self.assertEqual(offscreen.render()[1].shape, (48, 64))
+        with self.assertRaises(ValueError):
+            offscreen.set_size(0, 48)
+        offscreen.shutdown()
+
     def test_measures(self):
         impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
         import numpy

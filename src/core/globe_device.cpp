@@ -131,6 +131,13 @@ int RecordingDevice::create_depth_target(int width, int height) {
     return handle;
 }
 
+int RecordingDevice::create_colour_target(int width, int height) {
+    const int handle = next_handle++;
+    textures[handle] = {width, height};
+    colour_targets.insert(handle);
+    return handle;
+}
+
 int RecordingDevice::create_texture_3d(int width, int height, int depth,
                                        std::span<const std::uint8_t> rgba) {
     if (!caps.textures_3d) {
@@ -152,6 +159,7 @@ void RecordingDevice::destroy_texture(int handle) {
     }
     float_textures.erase(handle);
     depth_targets.erase(handle);
+    colour_targets.erase(handle);
     textures_3d.erase(handle);
 }
 

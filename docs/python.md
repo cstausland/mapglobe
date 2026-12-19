@@ -145,6 +145,26 @@ Terrarium tiles, downloaded as needed), or from the sources given to
 `set_height_sources` (`mapglobe.heights` sources, or paths of GeoPackages of heights);
 `set_vertical_exaggeration(2.0)` draws the heights twice as high.
 
+## Off the screen
+
+`OffscreenGlobe(width, height, pixel_ratio=1.0)` draws the globe without a window, at a
+size in pixels, from its own camera ([the guide](guide.md#frames-drawn-off-the-screen)). It
+has `GlobeWidget`'s methods. Make a `QApplication` (or `QGuiApplication`) first: tiles come
+through Qt's event loop, which `settle()` runs until they are in.
+
+```python
+from mapglobe.qt import OffscreenGlobe
+
+sensor = OffscreenGlobe(1024, 768)
+sensor.set_camera_pose(eye, forward, up)
+sensor.settle()
+rgba, ranges = sensor.render()       # (768, 1024, 4) uint8 and (768, 1024) float32 arrays
+```
+
+`ranges` are the distances from the eye in metres, `inf` where nothing is; `render(False)`
+gives `None` for them. `render_image()` and `save_image(path)` give the colour as a
+`QImage` and save it.
+
 ## The height layer
 
 `mapglobe.heights` needs neither Qt nor PySide6. It has the height sources, `prepare`

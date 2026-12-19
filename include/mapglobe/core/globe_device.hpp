@@ -49,6 +49,19 @@ constexpr int PIPELINE_MODEL_SHADOW = 13;
 // (DrawCommand::texture), its colours in table_texture, stopped where depth_texture (a
 // depth target the camera's depth pass drew) says. Blended premultiplied, no depth test.
 constexpr int PIPELINE_VOLUME = 14;
+// The camera's depth pass (globe_grids3d::camera_depth_pass): depth only, into a depth
+// target, the surface's, the opaque meshes' and the models' vertices as their own pipelines
+// place them, as the shadow pipelines do but without their slope bias, so that the depths
+// are the ones drawn.
+constexpr int PIPELINE_SURFACE_DEPTH = 15;
+constexpr int PIPELINE_MESH_DEPTH = 16;
+constexpr int PIPELINE_MODEL_DEPTH = 17;
+// The distance from the eye of each pixel a slice's camera depth pass drew (range.frag),
+// into a colour target: a full-screen triangle, no buffers, reading depth_texture at its
+// pixel, its row the slice's depth constants (globe_depth::view_depth_constants). It writes
+// the distance in metres as float32 bits, red the lowest byte, and leaves the pixels the
+// slice did not draw as they were.
+constexpr int PIPELINE_RANGE = 18;
 
 constexpr int BUFFER_VERTEX = 1;
 constexpr int BUFFER_INDEX = 2;   // uint16 indices
@@ -152,8 +165,9 @@ private:
     std::vector<Row> pending_;
 };
 
-/// A target (0 = the screen; or a depth target, for the shadow pipelines only), the clear
-/// colour, the frame block, and its depth slices, far first. Depth is cleared to 1 at the
+/// A target (0 = the screen; a depth target, for the shadow and depth pipelines only; or a
+/// colour target, for the range pipeline only), the clear colour, the frame block, and its
+/// depth slices, far first. Depth is cleared to 1 at the
 /// start of the pass. A frame's passes are drawn in order; the screen's frame block is the
 /// one every pass sees.
 struct RenderPass {
@@ -202,6 +216,11 @@ public:
     /// sample with comparison (a pass's shadow_map), cleared to 1 by each pass into it. Only
     /// where capabilities().depth_targets. Returns a handle; destroy_texture destroys it.
     virtual int create_depth_target(int width, int height) = 0;
+    /// An RGBA8 texture to draw into (a pass's target, with the range pipeline) and to read
+    /// back, cleared to the pass's clear colour by each pass into it, without a depth
+    /// buffer. Returns a handle, or 0 where the device cannot make one; destroy_texture
+    /// destroys it.
+    virtual int create_colour_target(int width, int height) = 0;
     /// RGBA8 texels of a width x height x depth 3D texture, slice by slice, each top row
     /// first, filtered linearly, clamped at its edges, without mipmaps. Only where
     /// capabilities().textures_3d; 0 when it cannot be made. destroy_texture destroys it.
@@ -352,6 +371,7 @@ public:
     std::vector<std::tuple<int, int, int, int, int>> updates;         // handle, x, y, width, height
     std::map<int, std::vector<float>> float_textures;                 // handle -> their values
     std::set<int> depth_targets;
+    std::set<int> colour_targets;
     std::map<int, std::array<int, 3>> textures_3d; // handle -> width, height, depth
     DeviceCapabilities caps;
 
@@ -364,6 +384,7 @@ public:
                         std::span<const std::uint8_t> rgba) override;
     int create_float_texture(int width, int height, std::span<const float> rgba) override;
     int create_depth_target(int width, int height) override;
+    int create_colour_target(int width, int height) override;
     int create_texture_3d(int width, int height, int depth,
                           std::span<const std::uint8_t> rgba) override;
     void destroy_texture(int handle) override;

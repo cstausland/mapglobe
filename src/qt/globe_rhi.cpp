@@ -188,6 +188,10 @@ bool RhiRenderDevice::attach(QRhi* rhi, QRhiRenderPassDescriptor* render_pass, i
                                        QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge);
     compare_sampler_->setTextureCompareOp(QRhiSampler::LessOrEqual);
     compare_sampler_->create();
+    // Depth targets read as values (the volumes' and the range image's)
+    depth_sampler_ = rhi->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None,
+                                     QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge);
+    depth_sampler_->create();
     shadow_buffer_ = rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, SLOT_BYTES);
     shadow_buffer_->create();
     shadow_map_ = layout_texture_;
@@ -455,9 +459,6 @@ bool RhiRenderDevice::make_volume_pipeline(QRhiRenderPassDescriptor* render_pass
                                        QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge,
                                        QRhiSampler::ClampToEdge);
     volume_sampler_->create();
-    depth_sampler_ = rhi_->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None,
-                                      QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge);
-    depth_sampler_->create();
     blank_3d_ = rhi_->newTexture(QRhiTexture::RGBA8, 1, 1, 1, 1, QRhiTexture::ThreeDimensional);
     blank_3d_->create();
     const std::uint8_t none[4] = {0, 0, 0, 255}; // no value
@@ -535,14 +536,14 @@ QRhiShaderResourceBindings* RhiRenderDevice::volume_srb_for(const gd::DrawComman
     return srb;
 }
 
-std::pair<QRhiTexture*, RhiRenderDevice::DepthTarget>
+std::pair<QRhiTexture*, RhiRenderDevice::TextureTarget>
 RhiRenderDevice::make_depth_target(int width, int height) {
     QRhiTexture* texture = rhi_->newTexture(static_cast<QRhiTexture::Format>(depth_format_),
                                             QSize(width, height), 1, QRhiTexture::RenderTarget);
     texture->create();
     QRhiTextureRenderTargetDescription description;
     description.setDepthTexture(texture);
-    DepthTarget made;
+    TextureTarget made;
     made.target = rhi_->newTextureRenderTarget(description);
     made.pass = made.target->newCompatibleRenderPassDescriptor();
     made.target->setRenderPassDescriptor(made.pass);
@@ -551,60 +552,148 @@ RhiRenderDevice::make_depth_target(int width, int height) {
 }
 
 bool RhiRenderDevice::make_shadow_pipelines(QRhiRenderPassDescriptor* render_pass) {
-    // Depth only: the surface's and the meshes' vertices as their pipelines place them, from
-    // the sun; both sides; pushed away a little where they slope, against shadow acne.
-    for (const bool mesh : {false, true}) {
-        QRhiGraphicsPipeline* pipeline = make_pipeline(mesh ? "mesh" : "surface", render_pass, 1,
-                                                       mesh ? "mesh_shadow" : "shadow");
+    // Depth only: the surface's, the meshes' and the models' vertices as their pipelines place
+    // them (from the sun, or from the camera); both sides. The shadow pipelines push depths
+    // away a little where they slope, against shadow acne; the depth pipelines do not.
+    for (const bool biased : {true, false}) {
+        for (const bool mesh : {false, true}) {
+            QRhiGraphicsPipeline* pipeline = make_pipeline(mesh ? "mesh" : "surface", render_pass,
+                                                           1, mesh ? "mesh_shadow" : "shadow");
+            if (!pipeline) {
+                return false;
+            }
+            QRhiVertexInputLayout layout;
+            if (mesh) {
+                layout.setBindings({{gd::MESH_VERTEX_BYTES}});
+                layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
+                                      {0, 1, QRhiVertexInputAttribute::Float3, 12},
+                                      {0, 2, QRhiVertexInputAttribute::Float3, 24},
+                                      {0, 3, QRhiVertexInputAttribute::UNormByte4, 36},
+                                      {0, 4, QRhiVertexInputAttribute::Float, 40}});
+            } else {
+                layout.setBindings({{gd::SURFACE_VERTEX_FLOATS * 4}});
+                layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
+                                      {0, 1, QRhiVertexInputAttribute::Float3, 12},
+                                      {0, 2, QRhiVertexInputAttribute::Float2, 24},
+                                      {0, 3, QRhiVertexInputAttribute::Float, 32}});
+            }
+            pipeline->setVertexInputLayout(layout);
+            pipeline->setShaderResourceBindings(shadow_srb_);
+            pipeline->setCullMode(QRhiGraphicsPipeline::None);
+            pipeline->setDepthTest(true);
+            pipeline->setDepthWrite(true);
+            pipeline->setDepthOp(QRhiGraphicsPipeline::LessOrEqual);
+            if (biased) {
+                pipeline->setSlopeScaledDepthBias(SHADOW_SLOPE_BIAS);
+            }
+            if (!pipeline->create()) {
+                delete pipeline;
+                error = "could not create the shadow pipelines";
+                return false;
+            }
+            if (mesh) {
+                (biased ? mesh_shadow_pipeline_ : mesh_depth_pipeline_) = pipeline;
+            } else {
+                (biased ? surface_shadow_pipeline_ : surface_depth_pipeline_) = pipeline;
+            }
+        }
+        // The models' copies, as model.vert places them
+        QRhiGraphicsPipeline* pipeline = make_pipeline("model", render_pass, 1, "shadow");
         if (!pipeline) {
             return false;
         }
-        QRhiVertexInputLayout layout;
-        if (mesh) {
-            layout.setBindings({{gd::MESH_VERTEX_BYTES}});
-            layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
-                                  {0, 1, QRhiVertexInputAttribute::Float3, 12},
-                                  {0, 2, QRhiVertexInputAttribute::Float3, 24},
-                                  {0, 3, QRhiVertexInputAttribute::UNormByte4, 36},
-                                  {0, 4, QRhiVertexInputAttribute::Float, 40}});
-        } else {
-            layout.setBindings({{gd::SURFACE_VERTEX_FLOATS * 4}});
-            layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
-                                  {0, 1, QRhiVertexInputAttribute::Float3, 12},
-                                  {0, 2, QRhiVertexInputAttribute::Float2, 24},
-                                  {0, 3, QRhiVertexInputAttribute::Float, 32}});
-        }
-        pipeline->setVertexInputLayout(layout);
+        pipeline->setVertexInputLayout(model_layout());
         pipeline->setShaderResourceBindings(shadow_srb_);
         pipeline->setCullMode(QRhiGraphicsPipeline::None);
         pipeline->setDepthTest(true);
         pipeline->setDepthWrite(true);
         pipeline->setDepthOp(QRhiGraphicsPipeline::LessOrEqual);
-        pipeline->setSlopeScaledDepthBias(SHADOW_SLOPE_BIAS);
+        if (biased) {
+            pipeline->setSlopeScaledDepthBias(SHADOW_SLOPE_BIAS);
+        }
         if (!pipeline->create()) {
             delete pipeline;
             error = "could not create the shadow pipelines";
             return false;
         }
-        (mesh ? mesh_shadow_pipeline_ : surface_shadow_pipeline_) = pipeline;
-    }
-    // The models' copies, as model.vert places them
-    model_shadow_pipeline_ = make_pipeline("model", render_pass, 1, "shadow");
-    if (!model_shadow_pipeline_) {
-        return false;
-    }
-    model_shadow_pipeline_->setVertexInputLayout(model_layout());
-    model_shadow_pipeline_->setShaderResourceBindings(shadow_srb_);
-    model_shadow_pipeline_->setCullMode(QRhiGraphicsPipeline::None);
-    model_shadow_pipeline_->setDepthTest(true);
-    model_shadow_pipeline_->setDepthWrite(true);
-    model_shadow_pipeline_->setDepthOp(QRhiGraphicsPipeline::LessOrEqual);
-    model_shadow_pipeline_->setSlopeScaledDepthBias(SHADOW_SLOPE_BIAS);
-    if (!model_shadow_pipeline_->create()) {
-        error = "could not create the shadow pipelines";
-        return false;
+        (biased ? model_shadow_pipeline_ : model_depth_pipeline_) = pipeline;
     }
     return true;
+}
+
+std::pair<QRhiTexture*, RhiRenderDevice::TextureTarget>
+RhiRenderDevice::make_colour_target(int width, int height) {
+    QRhiTexture* texture =
+        rhi_->newTexture(QRhiTexture::RGBA8, QSize(width, height), 1,
+                         QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource);
+    if (!texture->create()) {
+        delete texture;
+        return {nullptr, TextureTarget()};
+    }
+    QRhiTextureRenderTargetDescription description{QRhiColorAttachment(texture)};
+    TextureTarget made;
+    made.target = rhi_->newTextureRenderTarget(description);
+    made.pass = made.target->newCompatibleRenderPassDescriptor();
+    made.target->setRenderPassDescriptor(made.pass);
+    made.target->create();
+    return {texture, made};
+}
+
+QRhiShaderResourceBindings* RhiRenderDevice::make_range_srb(QRhiTexture* depth) {
+    QRhiShaderResourceBindings* srb = rhi_->newShaderResourceBindings();
+    srb->setBindings({QRhiShaderResourceBinding::uniformBuffer(0, both_stages(), frame_buffer_),
+                      QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
+                          1, both_stages(), draw_buffer_, DRAW_BLOCK_BYTES),
+                      QRhiShaderResourceBinding::sampledTexture(
+                          7, QRhiShaderResourceBinding::FragmentStage, depth, depth_sampler_)});
+    srb->create();
+    return srb;
+}
+
+bool RhiRenderDevice::make_range_pipeline() {
+    if (range_pipeline_) {
+        return true;
+    }
+    if (!range_layout_texture_) {
+        std::tie(range_layout_texture_, range_layout_target_) = make_colour_target(1, 1);
+        if (!range_layout_texture_) {
+            error = "could not create a colour target";
+            return false;
+        }
+    }
+    if (!range_layout_srb_) {
+        range_layout_srb_ = make_range_srb(layout_texture_);
+    }
+    // A full-screen triangle from the vertex index, writing each pixel as it is
+    QRhiGraphicsPipeline* pipeline = make_pipeline("range", range_layout_target_.pass, 1);
+    if (!pipeline) {
+        return false;
+    }
+    pipeline->setVertexInputLayout(QRhiVertexInputLayout());
+    pipeline->setShaderResourceBindings(range_layout_srb_);
+    pipeline->setDepthTest(false);
+    pipeline->setDepthWrite(false);
+    if (!pipeline->create()) {
+        delete pipeline;
+        error = "could not create the range pipeline";
+        return false;
+    }
+    range_pipeline_ = pipeline;
+    return true;
+}
+
+QRhiShaderResourceBindings* RhiRenderDevice::range_srb_for(int depth_handle) {
+    const auto found = range_srbs_.find(depth_handle);
+    if (found != range_srbs_.end()) {
+        return found->second;
+    }
+    const auto texture = textures_.find(depth_handle);
+    if (texture == textures_.end()) {
+        return range_layout_srb_; // the white pixel: a depth of 1, nothing drawn
+    }
+    QRhiShaderResourceBindings* srb = make_range_srb(texture->second);
+    range_srbs_[depth_handle] = srb;
+    return srb;
 }
 
 void RhiRenderDevice::release() {
@@ -636,6 +725,15 @@ void RhiRenderDevice::release() {
         delete target.pass;
     }
     depth_targets_.clear();
+    for (auto& [handle, target] : colour_targets_) {
+        delete target.target;
+        delete target.pass;
+    }
+    colour_targets_.clear();
+    for (auto& [handle, srb] : range_srbs_) {
+        delete srb;
+    }
+    range_srbs_.clear();
     srbs_.clear();
     buffers_.clear();
     textures_.clear();
@@ -660,6 +758,14 @@ void RhiRenderDevice::release() {
                                  mesh_srb_,
                                  surface_shadow_pipeline_,
                                  mesh_shadow_pipeline_,
+                                 surface_depth_pipeline_,
+                                 mesh_depth_pipeline_,
+                                 model_depth_pipeline_,
+                                 range_pipeline_,
+                                 range_layout_srb_,
+                                 range_layout_target_.target,
+                                 range_layout_target_.pass,
+                                 range_layout_texture_,
                                  shadow_srb_,
                                  no_shadow_target_.target,
                                  no_shadow_target_.pass,
@@ -696,8 +802,15 @@ void RhiRenderDevice::release() {
     repeat_sampler_ = nullptr;
     surface_shadow_pipeline_ = nullptr;
     mesh_shadow_pipeline_ = nullptr;
+    surface_depth_pipeline_ = nullptr;
+    mesh_depth_pipeline_ = nullptr;
+    model_depth_pipeline_ = nullptr;
+    range_pipeline_ = nullptr;
+    range_layout_srb_ = nullptr;
+    range_layout_target_ = TextureTarget();
+    range_layout_texture_ = nullptr;
     shadow_srb_ = nullptr;
-    no_shadow_target_ = DepthTarget();
+    no_shadow_target_ = TextureTarget();
     no_shadow_ = nullptr;
     no_shadow_cleared_ = false;
     shadow_map_ = nullptr;
@@ -813,6 +926,20 @@ int RhiRenderDevice::create_depth_target(int width, int height) {
     return handle;
 }
 
+int RhiRenderDevice::create_colour_target(int width, int height) {
+    if (width < 1 || height < 1 || !make_range_pipeline()) {
+        return 0;
+    }
+    const auto [texture, target] = make_colour_target(width, height);
+    if (!texture) {
+        return 0;
+    }
+    const int handle = new_handle();
+    textures_[handle] = texture;
+    colour_targets_[handle] = target;
+    return handle;
+}
+
 int RhiRenderDevice::create_texture_3d(int width, int height, int depth,
                                        std::span<const std::uint8_t> rgba) {
     if (!caps_.textures_3d || width < 1 || height < 1 || depth < 1 ||
@@ -866,11 +993,18 @@ void RhiRenderDevice::destroy_texture(int handle) {
         doomed_.push_back(model_srb->second);
         model_srbs_.erase(model_srb);
     }
-    const auto target = depth_targets_.find(handle);
-    if (target != depth_targets_.end()) {
-        doomed_.push_back(target->second.target);
-        doomed_.push_back(target->second.pass);
-        depth_targets_.erase(target);
+    const auto range_srb = range_srbs_.find(handle);
+    if (range_srb != range_srbs_.end()) {
+        doomed_.push_back(range_srb->second);
+        range_srbs_.erase(range_srb);
+    }
+    for (auto* targets : {&depth_targets_, &colour_targets_}) {
+        const auto target = targets->find(handle);
+        if (target != targets->end()) {
+            doomed_.push_back(target->second.target);
+            doomed_.push_back(target->second.pass);
+            targets->erase(target);
+        }
     }
     const auto it = textures_.find(handle);
     if (it != textures_.end()) {
@@ -1086,10 +1220,13 @@ void RhiRenderDevice::render(QRhiCommandBuffer* cb, QRhiRenderTarget* render_tar
     for (const gd::RenderPass& render_pass : frame.passes) {
         QRhiRenderTarget* target = render_target;
         if (render_pass.target != 0) {
-            const auto found = depth_targets_.find(render_pass.target);
+            auto found = depth_targets_.find(render_pass.target);
             if (found == depth_targets_.end()) {
-                at += render_pass.slices.size();
-                continue;
+                found = colour_targets_.find(render_pass.target);
+                if (found == colour_targets_.end()) {
+                    at += render_pass.slices.size();
+                    continue;
+                }
             }
             target = found->second.target;
         }
@@ -1177,6 +1314,20 @@ void RhiRenderDevice::run_draws(QRhiCommandBuffer* cb, const std::vector<gd::Dra
                     cb->setGraphicsPipeline(volume_pipeline_);
                 }
                 break;
+            case gd::PIPELINE_SURFACE_DEPTH:
+                cb->setGraphicsPipeline(surface_depth_pipeline_);
+                break;
+            case gd::PIPELINE_MESH_DEPTH:
+                cb->setGraphicsPipeline(mesh_depth_pipeline_);
+                break;
+            case gd::PIPELINE_MODEL_DEPTH:
+                cb->setGraphicsPipeline(model_depth_pipeline_);
+                break;
+            case gd::PIPELINE_RANGE:
+                if (range_pipeline_) {
+                    cb->setGraphicsPipeline(range_pipeline_);
+                }
+                break;
             default:
                 cb->setGraphicsPipeline(surface_pipeline_);
             }
@@ -1209,10 +1360,11 @@ void RhiRenderDevice::run_draws(QRhiCommandBuffer* cb, const std::vector<gd::Dra
                                QRhiCommandBuffer::IndexUInt32);
             cb->drawIndexed(static_cast<quint32>(draw.index_count));
         } else if (current == gd::PIPELINE_MODEL || current == gd::PIPELINE_MODEL_TRANSLUCENT ||
-                   current == gd::PIPELINE_MODEL_SHADOW) {
-            cb->setShaderResources(
-                current == gd::PIPELINE_MODEL_SHADOW ? shadow_srb_ : model_srb_for(draw.texture), 1,
-                &slot);
+                   current == gd::PIPELINE_MODEL_SHADOW || current == gd::PIPELINE_MODEL_DEPTH) {
+            const bool depth_only =
+                current == gd::PIPELINE_MODEL_SHADOW || current == gd::PIPELINE_MODEL_DEPTH;
+            cb->setShaderResources(depth_only ? shadow_srb_ : model_srb_for(draw.texture), 1,
+                                   &slot);
             const QRhiCommandBuffer::VertexInput inputs[] = {
                 {buffers_.at(draw.vertex_buffer), 0}, {buffers_.at(draw.instance_buffer), 0}};
             cb->setVertexInput(0, 2, inputs, buffers_.at(draw.index_buffer), 0,
@@ -1224,15 +1376,22 @@ void RhiRenderDevice::run_draws(QRhiCommandBuffer* cb, const std::vector<gd::Dra
                 cb->setShaderResources(volume_srb_for(draw), 1, &slot);
                 cb->draw(4);
             }
-        } else if (current == gd::PIPELINE_SURFACE_SHADOW || current == gd::PIPELINE_MESH_SHADOW) {
+        } else if (current == gd::PIPELINE_RANGE) {
+            if (range_pipeline_) {
+                cb->setShaderResources(range_srb_for(draw.depth_texture), 1, &slot);
+                cb->draw(3);
+            }
+        } else if (current == gd::PIPELINE_SURFACE_SHADOW || current == gd::PIPELINE_MESH_SHADOW ||
+                   current == gd::PIPELINE_SURFACE_DEPTH || current == gd::PIPELINE_MESH_DEPTH) {
             cb->setShaderResources(shadow_srb_, 1, &slot);
             const QRhiCommandBuffer::VertexInput input = {buffers_.at(draw.vertex_buffer), 0};
             // The tiles' indices are uint16; an image's or a grid's in the air (the camera's
             // depth pass draws them too) and the meshes' uint32
-            const auto indices =
-                current == gd::PIPELINE_MESH_SHADOW || index32_.contains(draw.index_buffer)
-                    ? QRhiCommandBuffer::IndexUInt32
-                    : QRhiCommandBuffer::IndexUInt16;
+            const bool mesh =
+                current == gd::PIPELINE_MESH_SHADOW || current == gd::PIPELINE_MESH_DEPTH;
+            const auto indices = mesh || index32_.contains(draw.index_buffer)
+                                     ? QRhiCommandBuffer::IndexUInt32
+                                     : QRhiCommandBuffer::IndexUInt16;
             cb->setVertexInput(0, 1, &input, buffers_.at(draw.index_buffer), 0, indices);
             cb->drawIndexed(static_cast<quint32>(draw.index_count));
         } else if (current == gd::PIPELINE_OVERLAY) {

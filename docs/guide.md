@@ -296,6 +296,47 @@ apparent places with `set_star_catalogue`.
 
 The snapshot tool takes `--roll DEGREES`, and keeps a `--height` beyond 8 Earth radii.
 
+## Frames drawn off the screen
+
+An application that needs pictures rather than a window, such as a sensor's images or the
+frames of a film, draws the globe off the screen. `OffscreenGlobe(width, height,
+pixel_ratio)` (`offscreen_globe.hpp`) is a globe without a widget. It has a GPU device of
+its own: Direct3D 11 on Windows, Metal on macOS, and OpenGL elsewhere, where it needs a
+`QGuiApplication`. It draws frames `width` × `height` pixels large from its own camera.
+`view()` is its `GlobeView`, with everything a widget has: layers, objects, the camera (a
+pose, a view state), the look.
+
+```cpp
+mapglobe::qt::OffscreenGlobe sensor(1024, 768);
+sensor.view().set_camera_pose(eye, forward, up);
+sensor.settle();                        // the tiles in
+const mapglobe::qt::OffscreenFrame frame = sensor.render();
+// frame.rgba: 1024 x 768 x 4 bytes, frame.ranges: 1024 x 768 floats, frame.image(): a QImage
+```
+
+**Waiting for the tiles.** Frames are drawn when the application asks for one, not when
+the globe would want one. Tiles, heights and images come through Qt's event loop.
+`settle(timeout_ms)` draws frames and runs the loop until nothing is on its way, and says
+whether it got there in time.
+
+**A frame.** `render()` draws a frame, waits for the GPU, and gives its pixels, the top row
+first. The colour is 8-bit RGBA, the same pixels a widget at that size and pixel ratio
+shows. With it comes each pixel's distance from the eye in metres (float32), to the ground
+or to the opaque mesh or model drawn there. Its error is that of the depth buffer: about a
+part in ten million of the distance at the near end of a depth slice, growing to about a
+part in a thousand at the far end. Where nothing is (space, the sky, and what only lines,
+points and labels cover) the distance is infinite. `render(false)` leaves the distances
+out, and is quicker.
+
+**The size.** `set_size(width, height, pixel_ratio)` changes it. `pixel_ratio` is the
+device pixels in a logical one: lines, points and labels are as wide as a widget's at that
+ratio, and 1 suits a sensor's images. A side under 1 pixel or over the device's largest
+texture is refused.
+
+**The colours are the screen's.** They are sRGB, 8 bits a channel, as the tiles are: no
+stage before them has more. An application that models a detector turns them into linear
+values and adds its own exposure and noise.
+
 ## The stars
 
 The stars are the Yale Bright Star Catalogue, bundled, drawn behind the globe where the sky

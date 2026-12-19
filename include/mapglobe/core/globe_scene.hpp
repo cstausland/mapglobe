@@ -165,12 +165,18 @@ public:
     globe_images::ImageSets images;
     globe_models::ModelSets models;
     // 3D grids seen as clouds (globe_grids3d), and the depth targets the camera's depth
-    // pass draws for them, one a depth slice, of the screen's size; made while there are
-    // volumes.
+    // pass draws for them and for the range image, one a depth slice, of the screen's
+    // size; made while there are volumes or the range image is on.
     globe_grids3d::VolumeSet grids3d;
-    std::vector<int> volume_depth;
-    int volume_depth_width = 0;
-    int volume_depth_height = 0;
+    std::vector<int> camera_depth;
+    int camera_depth_width = 0;
+    int camera_depth_height = 0;
+    // The range image (set_range_image): on or off, and the colour target the frame draws
+    // it into, of the screen's size, made while it is on.
+    bool range_image = false;
+    int range_target = 0;
+    int range_target_width = 0;
+    int range_target_height = 0;
     std::unordered_map<std::string, SceneObject> objects;
     std::vector<std::string> object_order; // the ids in the order first added
     std::map<std::string, Overlay> overlays;
@@ -630,6 +636,16 @@ public:
     /// How a frame with a large far / near is drawn: DEPTH_RANGE or DEPTH_CLEAR, and the
     /// largest far / near of a slice with the whole depth range.
     void set_depth_slicing(int mode, double max_ratio);
+    /// The range image, off by default: each frame also draws, into a colour target of the
+    /// screen's size (range_image_target), each pixel's distance from the eye in metres as
+    /// float32 bits (little-endian, red the lowest byte), of the ground and the opaque
+    /// meshes and models drawn there, from the camera's depth pass (within its depth
+    /// buffer's precision); +infinity where they are not (space, the sky, and what only
+    /// lines, points and labels cover). It needs depth and colour targets.
+    void set_range_image(bool on);
+    /// The colour target the last frame drew the range image into, or 0 (off, or the
+    /// device cannot).
+    int range_image_target() const { return range_target; }
     /// The frame's depth slices, far first, empty.
     std::vector<globe_device::DepthSlice> make_slices(const globe_device::DeviceCapabilities& caps,
                                                       double near_plane, double ground_near,
@@ -645,9 +661,13 @@ public:
                                                         double near_plane, double far_plane,
                                                         double ground, double max_height);
     /// The camera's depth targets for this many slices (made or remade at the screen's
-    /// size), while there are volumes and the device has depth targets; else none (those
-    /// there are given back).
-    std::vector<int> volume_depth_targets(globe_device::RenderDevice& device, std::size_t slices);
+    /// size), when wanted and the device has depth targets; else none (those there are
+    /// given back).
+    std::vector<int> camera_depth_targets(globe_device::RenderDevice& device, std::size_t slices,
+                                          bool wanted);
+    /// The range image's colour target (made or remade at the screen's size), when wanted
+    /// and the device can make one; else 0 (the one there is given back).
+    int make_range_target(globe_device::RenderDevice& device, bool wanted);
 
 private:
     SceneListener default_listener_;

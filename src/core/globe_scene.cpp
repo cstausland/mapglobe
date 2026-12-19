@@ -1206,7 +1206,8 @@ void GlobeScene::gpu_lost() {
     atmosphere_texture = 0;
     shadow_map = 0;
     shadow_signature = 0;
-    volume_depth.clear();
+    camera_depth.clear();
+    range_target = 0;
     grids3d.gpu_lost();
     surface.gpu_lost();
     lines.gpu_lost();
@@ -1858,6 +1859,11 @@ void GlobeScene::set_depth_slicing(int mode, double max_ratio) {
     host.request_redraw();
 }
 
+void GlobeScene::set_range_image(bool on) {
+    range_image = on;
+    host.request_redraw();
+}
+
 std::vector<gd::DepthSlice> GlobeScene::make_slices(const gd::DeviceCapabilities& caps,
                                                     double near_plane, double ground_near,
                                                     double far_plane) const {
@@ -2026,7 +2032,9 @@ gd::Frame GlobeScene::render(gd::RenderDevice& device) {
     models.build_draws(cam, eye, slices, near_plane, globe_meshes::LAYER_TRANSLUCENT);
     // Volumes after what they may hold (translucent objects in them are not sorted against
     // them); points and labels over them
-    const std::vector<int> depth_targets = volume_depth_targets(device, slices.size());
+    const int ranges = make_range_target(device, range_image && caps.depth_targets);
+    const std::vector<int> depth_targets = camera_depth_targets(
+        device, slices.size(), ranges != 0 || (!grids3d.empty() && caps.textures_3d));
     const bool volumes_drawn = grids3d.build_draws(cam, eye, slices, depth_targets, caps);
     points.build_draws(device, cam, eye, slices, near_plane, frame_no);
     // Overlays last, on top of everything (the last slice is drawn last).
@@ -2075,37 +2083,79 @@ gd::Frame GlobeScene::render(gd::RenderDevice& device) {
     if (shadows) {
         frame.passes.push_back(std::move(*shadows));
     }
-    if (volumes_drawn) {
-        // Where the volumes' rays stop: each slice's opaque draws again, depth only
+    if (volumes_drawn || ranges != 0) {
+        // Where the volumes' rays stop, and the ground and objects are: each slice's opaque
+        // draws again, depth only
         for (std::size_t k = 0; k < depth_targets.size() && k < main_pass.slices.size(); ++k) {
             frame.passes.push_back(
                 globe_grids3d::camera_depth_pass(main_pass.slices[k], depth_targets[k]));
         }
     }
+    if (ranges != 0 && !depth_targets.empty()) {
+        // Each slice's distances, far first, so that a nearer slice's stand. Cleared to
+        // +infinity (0x7f800000).
+        gd::RenderPass range_pass;
+        range_pass.target = ranges;
+        range_pass.clear_color = {0.0, 0.0, 128.0 / 255.0, 127.0 / 255.0};
+        const gd::DepthSlice& far = main_pass.slices.front();
+        gd::DepthSlice distances(far.near_plane, far.far_plane, far.cut_near, far.cut_far,
+                                 far.projection, {0.0, 1.0}, false);
+        for (std::size_t k = 0; k < depth_targets.size() && k < main_pass.slices.size(); ++k) {
+            const auto [k1, k2] =
+                gdepth::view_depth_constants(main_pass.slices[k].projection, caps.clip_correction);
+            gd::Row row{};
+            row[0] = k1;
+            row[1] = k2;
+            gd::DrawCommand draw;
+            draw.pipeline = gd::PIPELINE_RANGE;
+            draw.depth_texture = depth_targets[k];
+            distances.add({draw}, {row});
+        }
+        distances.finish();
+        range_pass.slices.push_back(std::move(distances));
+        frame.passes.push_back(std::move(range_pass));
+    }
     frame.passes.push_back(std::move(main_pass));
     return frame;
 }
 
-std::vector<int> GlobeScene::volume_depth_targets(gd::RenderDevice& device, std::size_t slices) {
+std::vector<int> GlobeScene::camera_depth_targets(gd::RenderDevice& device, std::size_t slices,
+                                                  bool wanted) {
     const int width = static_cast<int>(std::lround(camera.view_width * camera.pixel_ratio));
     const int height = static_cast<int>(std::lround(camera.view_height * camera.pixel_ratio));
-    const bool wanted = !grids3d.empty() && device.capabilities().depth_targets &&
-                        device.capabilities().textures_3d && width > 0 && height > 0;
-    if (!wanted || width != volume_depth_width || height != volume_depth_height) {
-        for (int handle : volume_depth) {
+    wanted = wanted && device.capabilities().depth_targets && width > 0 && height > 0;
+    if (!wanted || width != camera_depth_width || height != camera_depth_height) {
+        for (int handle : camera_depth) {
             device.destroy_texture(handle);
         }
-        volume_depth.clear();
+        camera_depth.clear();
     }
     if (!wanted) {
         return {};
     }
-    volume_depth_width = width;
-    volume_depth_height = height;
-    while (volume_depth.size() < slices) {
-        volume_depth.push_back(device.create_depth_target(width, height));
+    camera_depth_width = width;
+    camera_depth_height = height;
+    while (camera_depth.size() < slices) {
+        camera_depth.push_back(device.create_depth_target(width, height));
     }
-    return {volume_depth.begin(), volume_depth.begin() + static_cast<std::ptrdiff_t>(slices)};
+    return {camera_depth.begin(), camera_depth.begin() + static_cast<std::ptrdiff_t>(slices)};
+}
+
+int GlobeScene::make_range_target(gd::RenderDevice& device, bool wanted) {
+    const int width = static_cast<int>(std::lround(camera.view_width * camera.pixel_ratio));
+    const int height = static_cast<int>(std::lround(camera.view_height * camera.pixel_ratio));
+    wanted = wanted && width > 0 && height > 0;
+    if (range_target != 0 &&
+        (!wanted || width != range_target_width || height != range_target_height)) {
+        device.destroy_texture(range_target);
+        range_target = 0;
+    }
+    if (wanted && range_target == 0) {
+        range_target = device.create_colour_target(width, height);
+        range_target_width = width;
+        range_target_height = height;
+    }
+    return range_target;
 }
 
 std::optional<gd::RenderPass> GlobeScene::shadow_pass(gd::RenderDevice& device, double near_plane,

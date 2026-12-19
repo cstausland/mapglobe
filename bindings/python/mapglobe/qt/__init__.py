@@ -13,6 +13,9 @@ and are here too, so that one import is enough:
     globe.show()
     app.exec()
 
+OffscreenGlobe draws the globe off the screen, at a size in pixels, and hands back each
+frame's colour and each pixel's distance from the eye.
+
 The module is built against Qt 6.12 and uses the Qt libraries PySide6 has, so PySide6
 must have the same minor version.
 """
@@ -36,5 +39,6 @@ if sys.platform != "win32":
     from mapglobe._sqlite_library import check_module  # noqa: E402
     check_module(_qt)
 from mapglobe.qt.widget import GlobeWidget  # noqa: E402
+from mapglobe.qt.offscreen import OffscreenGlobe  # noqa: E402
 
-__all__ = ["GlobeWidget"] + _items
+__all__ = ["GlobeWidget", "OffscreenGlobe"] + _items

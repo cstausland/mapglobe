@@ -581,11 +581,11 @@ TEST_CASE("grids3d: the camera's depth pass draws a slice's opaque draws again")
     CHECK_FALSE(out.clear_depth);
     CHECK(out.cut_far == 500.0);
     REQUIRE(out.draws.size() == 4);
-    CHECK(out.draws[0].pipeline == gd::PIPELINE_SURFACE_SHADOW);
-    CHECK(out.draws[1].pipeline == gd::PIPELINE_SURFACE_SHADOW);
+    CHECK(out.draws[0].pipeline == gd::PIPELINE_SURFACE_DEPTH);
+    CHECK(out.draws[1].pipeline == gd::PIPELINE_SURFACE_DEPTH);
     CHECK(out.draws[1].vertex_buffer == 3);
-    CHECK(out.draws[2].pipeline == gd::PIPELINE_MESH_SHADOW);
-    CHECK(out.draws[3].pipeline == gd::PIPELINE_MODEL_SHADOW);
+    CHECK(out.draws[2].pipeline == gd::PIPELINE_MESH_DEPTH);
+    CHECK(out.draws[3].pipeline == gd::PIPELINE_MODEL_DEPTH);
     CHECK(out.draws[0].texture == 0);
     REQUIRE(out.draw_uniforms.size() == 4 * gd::DRAW_UNIFORM_FLOATS);
     // Their own rows

@@ -135,4 +135,5 @@ if(NOT WIN32)
 endif()
 mapglobe_python_files(mapglobe_python_qt "qt"
     "${MAPGLOBE_PACKAGE_SOURCE}/qt/__init__.py"
+    "${MAPGLOBE_PACKAGE_SOURCE}/qt/offscreen.py"
     "${MAPGLOBE_PACKAGE_SOURCE}/qt/widget.py")

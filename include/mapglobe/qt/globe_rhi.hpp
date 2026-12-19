@@ -36,6 +36,13 @@
 // it with texelFetch), one srb for each three; a texture the draw does not have is the
 // white pixel there (a depth of 1: nothing stops the rays).
 //
+// The camera's depth pass draws with the depth pipelines: the shadow pipelines without
+// their slope bias, into depth targets of the same format. The range image: a colour
+// target is an RGBA8 texture with a render target of its own and no depth buffer, drawn
+// into only by the range pipeline (range.frag), made with the first colour target from a
+// 1 x 1 one kept for its pass descriptor; its srbs bind the frame and draw blocks and, at 7,
+// the depth target the draw reads (nearest, without comparison), one srb a depth target.
+//
 // The shaders are compiled in (Qt resources under /mapglobe/shaders), from the GLSL
 // sources in shaders/.
 
@@ -96,6 +103,7 @@ public:
                         std::span<const std::uint8_t> rgba) override;
     int create_float_texture(int width, int height, std::span<const float> rgba) override;
     int create_depth_target(int width, int height) override;
+    int create_colour_target(int width, int height) override;
     int create_texture_3d(int width, int height, int depth,
                           std::span<const std::uint8_t> rgba) override;
     void destroy_texture(int handle) override;
@@ -104,7 +112,8 @@ public:
     void render(QRhiCommandBuffer* cb, QRhiRenderTarget* render_target,
                 const globe_device::Frame& frame);
 
-    /// The texture behind a handle (nullptr: none), to read it back (tests).
+    /// The texture behind a handle (nullptr: none), to read it back (a colour target's, or
+    /// in tests).
     QRhiTexture* texture_of(int handle) const;
 
 private:
@@ -129,14 +138,15 @@ private:
     QRhiTexture* layout_texture_ = nullptr;   // white: binding 2 when a draw has no texture,
                                               // binding 3 when the pass has no atmosphere
     QRhiTexture* atmosphere_ = nullptr;       // what every srb binds at 3 now
-    struct DepthTarget {
+    struct TextureTarget {
         QRhiTextureRenderTarget* target = nullptr;
         QRhiRenderPassDescriptor* pass = nullptr;
     };
-    std::map<int, DepthTarget> depth_targets_; // by their textures' handles
+    std::map<int, TextureTarget> depth_targets_;  // by their textures' handles
+    std::map<int, TextureTarget> colour_targets_; // the same
     int depth_format_ = 0;                     // QRhiTexture::Format of depth targets
     QRhiTexture* no_shadow_ = nullptr;         // 1 x 1, cleared once: at 4 without a map
-    DepthTarget no_shadow_target_;             // its pass descriptor: the shadow pipelines'
+    TextureTarget no_shadow_target_;           // its pass descriptor: the shadow pipelines'
     bool no_shadow_cleared_ = false;
     QRhiTexture* shadow_map_ = nullptr;        // what every screen srb binds at 4 now
     QRhiSampler* compare_sampler_ = nullptr;
@@ -144,6 +154,17 @@ private:
     QRhiShaderResourceBindings* shadow_srb_ = nullptr; // the shadow pipelines': 0 and 1 only
     QRhiGraphicsPipeline* surface_shadow_pipeline_ = nullptr;
     QRhiGraphicsPipeline* mesh_shadow_pipeline_ = nullptr;
+    // The camera's depth pass's: the same without the bias
+    QRhiGraphicsPipeline* surface_depth_pipeline_ = nullptr;
+    QRhiGraphicsPipeline* mesh_depth_pipeline_ = nullptr;
+    QRhiGraphicsPipeline* model_depth_pipeline_ = nullptr;
+    // The range image's: the pipeline, made with the first colour target; the 1 x 1 target
+    // whose pass descriptor it was made with; the layout's srb and one srb a depth target
+    QRhiGraphicsPipeline* range_pipeline_ = nullptr;
+    QRhiTexture* range_layout_texture_ = nullptr;
+    TextureTarget range_layout_target_;
+    QRhiShaderResourceBindings* range_layout_srb_ = nullptr;
+    std::map<int, QRhiShaderResourceBindings*> range_srbs_;
     // Each pipeline whose shaders read their bindings from other registers (D3D11) has srbs
     // of its own: when a draw sets the srb the draw before it set, only with another
     // offset, QRhi's D3D11 backend binds the uniform buffers again but not the textures, so
@@ -196,7 +217,7 @@ private:
     /// depth texture).
     void bind_textures(QRhiTexture* atmosphere, QRhiTexture* shadow_map);
     /// A depth texture with its render target, of depth_format_.
-    std::pair<QRhiTexture*, DepthTarget> make_depth_target(int width, int height);
+    std::pair<QRhiTexture*, TextureTarget> make_depth_target(int width, int height);
     /// The srb of a texture, or this one if there is no such texture.
     QRhiShaderResourceBindings* srb_for(int texture_handle,
                                         QRhiShaderResourceBindings* without_texture);
@@ -218,8 +239,16 @@ private:
     bool make_draw_room(std::size_t draws);
     QRhiGraphicsPipeline* make_pipeline(const char* name, QRhiRenderPassDescriptor* render_pass,
                                         int sample_count, const char* fragment_name = nullptr);
-    /// The shadow pipelines, for depth targets of depth_format_.
+    /// The shadow and depth pipelines, for depth targets of depth_format_.
     bool make_shadow_pipelines(QRhiRenderPassDescriptor* render_pass);
+    /// An RGBA8 texture with its render target, without a depth buffer.
+    std::pair<QRhiTexture*, TextureTarget> make_colour_target(int width, int height);
+    /// The range pipeline (with its layout target and srb), the first time.
+    bool make_range_pipeline();
+    /// An srb of the range pipeline: the blocks, and this depth texture at 7.
+    QRhiShaderResourceBindings* make_range_srb(QRhiTexture* depth);
+    /// A range draw's srb, made the first time.
+    QRhiShaderResourceBindings* range_srb_for(int depth_handle);
     /// viewport: x, y (from the bottom left), width, height, in the target's pixels.
     void run_draws(QRhiCommandBuffer* cb, const std::vector<globe_device::DrawCommand>& draws,
                    int first_slot, int count, const std::array<double, 4>& viewport,

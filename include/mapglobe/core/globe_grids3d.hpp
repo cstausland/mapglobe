@@ -184,8 +184,9 @@ globe_device::Row volume_row(const Volume& volume, const Layout& layout, const B
                              const globe_device::DeviceCapabilities& caps, bool depth);
 
 /// The pass that draws a slice's opaque draws (the surface, opaque meshes and models)
-/// again into a depth target, with their own rows (the shadow pipelines, depth only), for
-/// the volume pipeline to read where its rays stop. Each surface tile once.
+/// again into a depth target, with their own rows (the depth pipelines), for the volume
+/// pipeline to read where its rays stop, and the range pipeline the distances. Each surface
+/// tile once.
 globe_device::RenderPass camera_depth_pass(const globe_device::DepthSlice& slice, int target);
 
 /// Where a ray through a volume gathers PICK_OPACITY of opacity, as the volume pipeline

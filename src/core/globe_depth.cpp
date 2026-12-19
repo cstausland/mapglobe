@@ -64,6 +64,15 @@ std::array<double, 2> slice_depth_range(int mode, int k, int count) {
     return {(n - 1.0 - k) / n, (n - k) / n};
 }
 
+std::array<double, 2> view_depth_constants(const Mat4& projection, const Mat4& clip_correction) {
+    // d = s z_ndc + o, with z_ndc = -P22 + P23 / depth (OpenGL: s = o = 1/2; the others clip
+    // depth 0 to 1)
+    const bool zero_to_one = clip_correction.m[2][2] < 0.75;
+    const double s = zero_to_one ? 1.0 : 0.5;
+    const double o = zero_to_one ? 0.0 : 0.5;
+    return {s * projection.m[2][3], o - s * projection.m[2][2]};
+}
+
 DepthRange view_depths(std::span<const Vec3> centres, std::span<const double> radii, Vec3 eye,
                        const Mat3& rotation, std::span<const double> distance_floor,
                        double cos_half_diagonal) {

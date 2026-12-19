@@ -1,5 +1,5 @@
+#include <mapglobe/core/globe_depth.hpp>
 #include <mapglobe/core/globe_grids3d.hpp>
-
 #include <mapglobe/core/globe_lines.hpp>
 #include <mapglobe/core/globe_math.hpp>
 #include <mapglobe/core/py.hpp>
@@ -455,13 +455,9 @@ gd::Row volume_row(const Volume& volume, const Layout& layout, const Bounds& box
     put(32, volume.cols, volume.rows, volume.layers(), volume.smooth ? 1.0 : 0.0);
     const auto [lo, hi] = vertical_range(volume);
     put(36, lo, hi, static_cast<double>(volume.colours.size()), TABLE_WIDTH);
-    // A depth d the depth pass wrote is the view depth k1 / (d - k2): d = s z_ndc + o, with
-    // z_ndc = -P22 + P23 / depth (OpenGL: s = o = 1/2; the others clip depth 0 to 1)
-    const Mat4& p = slice.projection;
-    const bool zero_to_one = caps.clip_correction.m[2][2] < 0.75;
-    const double s = zero_to_one ? 1.0 : 0.5;
-    const double o = zero_to_one ? 0.0 : 0.5;
-    put(40, s * p.m[2][3], o - s * p.m[2][2], slice.cut_near, slice.cut_far);
+    // A depth d the depth pass wrote is the view depth k1 / (d - k2)
+    const auto [k1, k2] = globe_depth::view_depth_constants(slice.projection, caps.clip_correction);
+    put(40, k1, k2, slice.cut_near, slice.cut_far);
     // Longer steps, fewer of them, on a device that draws on the CPU
     const int steps = caps.device_type == "software" ? MAX_STEPS_SOFTWARE : MAX_STEPS;
     // The cells in a turn, the least position a turn from the seam gives, and the layers a
@@ -503,13 +499,13 @@ gd::RenderPass camera_depth_pass(const gd::DepthSlice& slice, int target) {
             if (!tiles.insert({draw.vertex_buffer, draw.index_buffer}).second) {
                 continue;
             }
-            draw.pipeline = gd::PIPELINE_SURFACE_SHADOW;
+            draw.pipeline = gd::PIPELINE_SURFACE_DEPTH;
             break;
         case gd::PIPELINE_MESH:
-            draw.pipeline = gd::PIPELINE_MESH_SHADOW;
+            draw.pipeline = gd::PIPELINE_MESH_DEPTH;
             break;
         case gd::PIPELINE_MODEL:
-            draw.pipeline = gd::PIPELINE_MODEL_SHADOW;
+            draw.pipeline = gd::PIPELINE_MODEL_DEPTH;
             break;
         default:
             continue;

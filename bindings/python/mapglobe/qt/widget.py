@@ -223,52 +223,9 @@ class _TileSetInfo:
         self.title = title
 
 
-class GlobeWidget(QWidget):
-    """A 3D globe with tiled imagery, terrain, objects, light and stars."""
-
-    # Signals named as a 2D map widget's often are, so that one can stand in for the other.
-    statusChanged = Signal(str)
-    viewChanged = Signal()
-    doubleClicked = Signal(str, float, float, int)
-    contextMenuRequested = Signal(str, float, float, QPoint)
-    objectHovered = Signal(str)
-    objectClicked = Signal(str)
-    emptyClicked = Signal(float, float)
-    pointHovered = Signal(str, int)
-    pointClicked = Signal(str, int, float, float)
-    handleDragged = Signal(str, float, float)
-    handleReleased = Signal(str, float, float)
-    handleClicked = Signal(str)
-    handleDragRefused = Signal(str)
-    rulerChanged = Signal()
-    rulerEnabledChanged = Signal(bool)
-
-    def __init__(self, tiles_dir="", tile_set_name="", parent=None, api=""):
-        """The bundled Natural Earth base layer is always available and shown at the
-        bottom. tiles_dir: a folder with a basemaps.json; its tile set `tile_set_name` (or
-        the first one the globe can show) is shown on top. api: "" (Qt's default),
-        "OpenGL", "Direct3D11", "Direct3D12", "Vulkan" or "Metal"."""
-        super().__init__(parent)
-        self.globe = core.GlobeView(tiles_dir or "", tile_set_name or "")
-        self.view = GlobeView(self)
-        if api:
-            self.view.setApi(getattr(QRhiWidget.Api, api))
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.view)
-        self.events = _Events(self)
-        self.globe.set_listener(self.events)
-        self.globe.set_device_pixel_ratio(self.devicePixelRatioF())
-        # When the GPU view goes, its GPU resources go too, while the window's QRhi is still
-        # there, and late callbacks (images still arriving) no longer reach the widget.
-        globe = self.globe
-
-        def detach():
-            globe.set_listener(None)
-            globe.shutdown()
-            globe.release_resources()
-        self.view.destroyed.connect(detach)
-        self.attribution_overlay = False
+class GlobeCalls:
+    """The globe's calls, GlobeWidget's and OffscreenGlobe's alike: each goes to the C++
+    GlobeView, self.globe."""
 
     # ------------------------------------------------------------- setup
 
@@ -510,10 +467,6 @@ class GlobeWidget(QWidget):
     def attribution(self):
         return self.globe.attribution()
 
-    def closeEvent(self, event):
-        self.globe.shutdown()
-        super().closeEvent(event)
-
     # ------------------------------------------------------------- the view
 
     def center_on(self, lon, lat):
@@ -644,13 +597,6 @@ class GlobeWidget(QWidget):
     def keep_north(self):
         return self.globe.keep_north()
 
-    def render_image(self):
-        """The current view as a QImage (renders a frame; tiles may still be loading)."""
-        return self.view.grabFramebuffer()
-
-    def save_image(self, path):
-        return self.render_image().save(path)
-
     def status_text(self):
         return self.globe.status_text()
 
@@ -766,3 +712,64 @@ class GlobeWidget(QWidget):
     def shutdown(self):
         """Stop the downloads and the decoding."""
         self.globe.shutdown()
+
+
+class GlobeWidget(QWidget, GlobeCalls):
+    """A 3D globe with tiled imagery, terrain, objects, light and stars."""
+
+    # Signals named as a 2D map widget's often are, so that one can stand in for the other.
+    statusChanged = Signal(str)
+    viewChanged = Signal()
+    doubleClicked = Signal(str, float, float, int)
+    contextMenuRequested = Signal(str, float, float, QPoint)
+    objectHovered = Signal(str)
+    objectClicked = Signal(str)
+    emptyClicked = Signal(float, float)
+    pointHovered = Signal(str, int)
+    pointClicked = Signal(str, int, float, float)
+    handleDragged = Signal(str, float, float)
+    handleReleased = Signal(str, float, float)
+    handleClicked = Signal(str)
+    handleDragRefused = Signal(str)
+    rulerChanged = Signal()
+    rulerEnabledChanged = Signal(bool)
+
+    def __init__(self, tiles_dir="", tile_set_name="", parent=None, api=""):
+        """The bundled Natural Earth base layer is always available and shown at the
+        bottom. tiles_dir: a folder with a basemaps.json; its tile set `tile_set_name` (or
+        the first one the globe can show) is shown on top. api: "" (Qt's default),
+        "OpenGL", "Direct3D11", "Direct3D12", "Vulkan" or "Metal"."""
+        super().__init__(parent)
+        self.globe = core.GlobeView(tiles_dir or "", tile_set_name or "")
+        self.view = GlobeView(self)
+        if api:
+            self.view.setApi(getattr(QRhiWidget.Api, api))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.view)
+        self.events = _Events(self)
+        self.globe.set_listener(self.events)
+        self.globe.set_device_pixel_ratio(self.devicePixelRatioF())
+        # When the GPU view goes, its GPU resources go too, while the window's QRhi is still
+        # there, and late callbacks (images still arriving) no longer reach the widget.
+        globe = self.globe
+
+        def detach():
+            globe.set_listener(None)
+            globe.shutdown()
+            globe.release_resources()
+        self.view.destroyed.connect(detach)
+        self.attribution_overlay = False
+
+    # ------------------------------------------------------------- the widget's own
+
+    def closeEvent(self, event):
+        self.globe.shutdown()
+        super().closeEvent(event)
+
+    def render_image(self):
+        """The current view as a QImage (renders a frame; tiles may still be loading)."""
+        return self.view.grabFramebuffer()
+
+    def save_image(self, path):
+        return self.render_image().save(path)

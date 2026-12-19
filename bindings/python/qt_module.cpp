@@ -1,6 +1,7 @@
 // mapglobe.qt._qt: GlobeView (all of the globe but the widget) and the listener it
-// reports to, for mapglobe.qt's GlobeWidget. The object items it draws are
-// mapglobe._core's: the two modules share their types.
+// reports to, for mapglobe.qt's GlobeWidget, and OffscreenGlobe (a GlobeView drawn off the
+// screen) for mapglobe.qt's OffscreenGlobe. The object items it draws are mapglobe._core's:
+// the two modules share their types.
 //
 // The Python GlobeWidget (mapglobe/qt/widget.py) is a PySide6 QRhiWidget: in
 // initialize() and render() it hands GlobeView the addresses of its QRhi objects
@@ -17,12 +18,15 @@
 #include <mapglobe/core/globe_objects.hpp>
 #include <mapglobe/core/globe_stars.hpp>
 #include <mapglobe/qt/globe_view.hpp>
+#include <mapglobe/qt/offscreen_globe.hpp>
 
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -605,4 +609,45 @@ PYBIND11_MODULE(_qt, m) {
             d["build_ms"] = s.build_ms;
             return d;
         });
+
+    // ----------------------------------------------------------------- OffscreenGlobe
+    py::class_<mq::OffscreenGlobe>(m, "OffscreenGlobe",
+                                   "A GlobeView drawn off the screen by a QRhi of its own.")
+        .def(py::init([](int width, int height, double pixel_ratio, const std::string& tiles_dir,
+                         const std::string& tile_set_name) {
+                 return std::make_unique<mq::OffscreenGlobe>(width, height, pixel_ratio,
+                                                             QString::fromStdString(tiles_dir),
+                                                             QString::fromStdString(tile_set_name));
+             }),
+             py::arg("width"), py::arg("height"), py::arg("pixel_ratio") = 1.0,
+             py::arg("tiles_dir") = "", py::arg("tile_set_name") = "")
+        .def_property_readonly(
+            "view", [](mq::OffscreenGlobe& g) -> mq::GlobeView& { return g.view(); },
+            py::return_value_policy::reference_internal)
+        .def("is_valid", &mq::OffscreenGlobe::is_valid)
+        .def("error", &mq::OffscreenGlobe::error)
+        .def("set_size", &mq::OffscreenGlobe::set_size, py::arg("width"), py::arg("height"),
+             py::arg("pixel_ratio") = 1.0)
+        .def("width", &mq::OffscreenGlobe::width)
+        .def("height", &mq::OffscreenGlobe::height)
+        .def("pixel_ratio", &mq::OffscreenGlobe::pixel_ratio)
+        .def("settle", &mq::OffscreenGlobe::settle, py::arg("timeout_ms") = 30000)
+        .def(
+            "render",
+            [](mq::OffscreenGlobe& g, bool ranges) {
+                // (rgba: height x width x 4 uint8, ranges: height x width float32 or None)
+                mq::OffscreenFrame frame = g.render(ranges);
+                const auto h = static_cast<py::ssize_t>(frame.height);
+                const auto w = static_cast<py::ssize_t>(frame.width);
+                py::array_t<std::uint8_t> rgba({h, w, py::ssize_t{4}});
+                std::copy(frame.rgba.begin(), frame.rgba.end(), rgba.mutable_data());
+                py::object distances = py::none();
+                if (!frame.ranges.empty()) {
+                    py::array_t<float> out({h, w});
+                    std::copy(frame.ranges.begin(), frame.ranges.end(), out.mutable_data());
+                    distances = std::move(out);
+                }
+                return py::make_tuple(rgba, distances);
+            },
+            py::arg("ranges") = true);
 }

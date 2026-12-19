@@ -49,6 +49,10 @@ std::vector<SliceBounds> plan_slices(double near_plane, double ground_near, doub
                                      double max_ratio, int mode);
 /// The part of the depth range slice k of count (0: the farthest) is drawn in.
 std::array<double, 2> slice_depth_range(int mode, int k, int count);
+/// k1 and k2 of a slice's projection (in the device's clip space, which clip_correction,
+/// the device's correction, says): a depth d (0 to 1) its depth pass wrote is the view
+/// depth k1 / (d - k2).
+std::array<double, 2> view_depth_constants(const Mat4& projection, const Mat4& clip_correction);
 
 struct DepthRange {
     std::vector<double> nearest;
