@@ -507,7 +507,7 @@ TEST_CASE("QtHost: downloads over HTTP/1.1, where Qt tries IPv4 too when IPv6 do
     Answers answers;
     mq::QtHost host([] {});
     host.set_listener(&answers);
-    auto* network = host.findChild<QNetworkAccessManager*>();
+    auto* network = host.loader().findChild<QNetworkAccessManager*>();
     REQUIRE(network != nullptr);
     std::vector<QNetworkRequest> asked;
     QObject::connect(network, &QNetworkAccessManager::finished,

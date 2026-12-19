@@ -40,6 +40,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -224,6 +225,38 @@ struct ModelFile {
     std::vector<Image> images;
     std::vector<std::array<int, 2>> buffers_made; // a primitive's vertex and index buffers
     int generation = 0;                           // a new asset (the copies are placed again)
+    long long reading = 0; // its reading for the program's scenes (ModelAssets::begin), or 0
+};
+
+/// The files parsed, which the scenes of a program share (the Qt views' QtLoader gives
+/// them one): a file parsed for one scene is not read or parsed again for another while
+/// any of them shows it, and scenes that want a file another one is reading wait for it.
+/// On the thread the scenes run on.
+class ModelAssets {
+public:
+    /// What a scene that waits for a file hears: its model, or why there is none; neither
+    /// when the scene that read it stopped (the one waiting then reads it itself).
+    using Waiter =
+        std::function<void(const std::shared_ptr<const ModelAsset>&, const std::string& error)>;
+
+    /// The file's model, while a scene has it; else nothing.
+    std::shared_ptr<const ModelAsset> find(const std::string& path) const;
+    /// A scene is to read the file: the reading's number (for done), or 0 when another
+    /// scene reads it already, and `waiter` then hears what comes of that.
+    long long begin(const std::string& path, Waiter waiter);
+    /// What came of a reading (begin's number; another's is ignored): the model, or the error,
+    /// or neither (the reading stopped). Kept, and handed to the scenes waiting.
+    void done(const std::string& path, long long reading, std::shared_ptr<const ModelAsset> asset,
+              const std::string& error);
+
+private:
+    struct Entry {
+        std::weak_ptr<const ModelAsset> asset;
+        long long reading = 0;
+        std::vector<Waiter> waiting;
+    };
+    std::map<std::string, Entry> by_path_;
+    long long next_reading_ = 1;
 };
 
 /// The copies of one file drawn together this frame: those with an opaque tint, or those
@@ -249,6 +282,8 @@ public:
     std::map<globe_device::RequestId, std::pair<std::string, int>> requests;
     globe_device::RequestId next_request = REQUESTS;
     std::map<std::pair<std::string, bool>, ModelGroup> groups; // by path, seen through
+    /// The files parsed that it shares with other scenes (none: its own only).
+    std::shared_ptr<ModelAssets> assets;
 
     /// Also notes its file (one that failed is read again).
     void add(std::shared_ptr<globe_chunks::ChunkedSet> chunk_set) override;

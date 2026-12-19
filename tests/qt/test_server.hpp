@@ -38,6 +38,7 @@ public:
     };
     std::map<QByteArray, Response> responses;
     int requests = 0;
+    std::map<QByteArray, int> asked; // requests for each path
 
     TileServer() {
         server_.listen(QHostAddress::LocalHost);
@@ -66,6 +67,7 @@ private:
         const QByteArray path = request.split(' ').value(1);
         received_.erase(socket);
         requests += 1;
+        asked[path] += 1;
         const auto it = responses.find(path);
         const Response response = it != responses.end() ? it->second : Response{404, {}, {}};
         QByteArray answer = "HTTP/1.1 " + QByteArray::number(response.status) +

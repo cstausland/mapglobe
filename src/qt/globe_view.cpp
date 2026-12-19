@@ -106,6 +106,8 @@ GlobeView::GlobeView(const QString& tiles_dir, const QString& tile_set_name)
       host_(std::make_unique<QtHost>([this]() { listener_->update_requested(); })) {
     scene_ = std::make_unique<gs::GlobeScene>(*host_);
     host_->set_listener(scene_.get());
+    // The models' files parsed are shared with the program's other views
+    scene_->models.assets = host_->loader().model_assets();
     events_ = std::make_unique<SceneEvents>(*this);
     scene_->set_listener(*events_);
     load_basemaps(DATA_DIR);
@@ -510,8 +512,8 @@ std::vector<std::string> GlobeView::height_sources() const {
 
 const std::shared_ptr<globe_heights::Heights>& GlobeView::height_layer() {
     if (!heights_) {
-        heights_ = std::make_shared<globe_heights::Heights>(*host_, height_sources_, heights_root_,
-                                                            view_geoid());
+        // Shared with the program's other views of the same sources
+        heights_ = host_->loader().height_layer(height_sources_, heights_root_, view_geoid());
         heights_->set_user_agent(user_agent_);
     }
     return heights_;

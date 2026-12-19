@@ -850,6 +850,58 @@ bool ModelSets::owns(gd::RequestId request_id) const {
     return requests.contains(request_id);
 }
 
+std::shared_ptr<const ModelAsset> ModelAssets::find(const std::string& path) const {
+    const auto it = by_path_.find(path);
+    return it != by_path_.end() ? it->second.asset.lock() : nullptr;
+}
+
+long long ModelAssets::begin(const std::string& path, Waiter waiter) {
+    std::erase_if(by_path_, [](const auto& item) {
+        return item.second.asset.expired() && item.second.reading == 0;
+    });
+    Entry& entry = by_path_[path];
+    if (entry.reading != 0) {
+        entry.waiting.push_back(std::move(waiter));
+        return 0;
+    }
+    entry.reading = next_reading_++;
+    return entry.reading;
+}
+
+void ModelAssets::done(const std::string& path, long long reading,
+                       std::shared_ptr<const ModelAsset> asset, const std::string& error) {
+    const auto it = by_path_.find(path);
+    if (it == by_path_.end() || reading == 0 || it->second.reading != reading) {
+        return;
+    }
+    it->second.reading = 0;
+    if (asset) {
+        it->second.asset = asset;
+    }
+    const std::vector<Waiter> waiting = std::move(it->second.waiting);
+    it->second.waiting.clear();
+    for (const Waiter& waiter : waiting) {
+        waiter(asset, error);
+    }
+}
+
+namespace {
+
+/// A file's model has come: its images are to be decoded.
+void take_asset(ModelFile& entry, std::shared_ptr<const ModelAsset> asset) {
+    entry.asset = std::move(asset);
+    entry.images.assign(entry.asset->images.size(), ModelFile::Image());
+    for (std::size_t i = 0; i < entry.images.size(); ++i) {
+        const ModelImage& image = entry.asset->images[i];
+        if (image.bytes.empty() && image.path.empty()) {
+            entry.images[i].state = IMAGE_FAILED; // on the network: not read
+        }
+    }
+    entry.state = FILE_IMAGES;
+}
+
+} // namespace
+
 void ModelSets::start_build(const std::shared_ptr<ModelFile>& entry, gd::Host& host) {
     struct Job {
         std::vector<std::uint8_t> bytes;
@@ -867,6 +919,7 @@ void ModelSets::start_build(const std::shared_ptr<ModelFile>& entry, gd::Host& h
     entry->buffers.clear();
     const std::weak_ptr<ModelFile> weak = entry;
     gd::Host* h = &host;
+    const long long reading = entry->reading;
     host.work(
         [job]() {
             try {
@@ -878,7 +931,11 @@ void ModelSets::start_build(const std::shared_ptr<ModelFile>& entry, gd::Host& h
             job->bytes.clear();
             job->buffers.clear();
         },
-        [weak, job, h]() {
+        [weak, job, h, shared = assets, reading]() {
+            if (shared) {
+                // The other scenes that wait for it, whether this one still wants it or not
+                shared->done(job->path, reading, job->asset, job->error);
+            }
             const std::shared_ptr<ModelFile> e = weak.lock();
             if (!e || e->state != FILE_BUILDING) {
                 return;
@@ -886,15 +943,7 @@ void ModelSets::start_build(const std::shared_ptr<ModelFile>& entry, gd::Host& h
             if (!job->asset) {
                 fail(*e, job->error);
             } else {
-                e->asset = job->asset;
-                e->images.assign(job->asset->images.size(), ModelFile::Image());
-                for (std::size_t i = 0; i < e->images.size(); ++i) {
-                    const ModelImage& image = job->asset->images[i];
-                    if (image.bytes.empty() && image.path.empty()) {
-                        e->images[i].state = IMAGE_FAILED; // on the network: not read
-                    }
-                }
-                e->state = FILE_IMAGES;
+                take_asset(*e, job->asset);
             }
             h->request_redraw();
         });
@@ -910,19 +959,57 @@ void ModelSets::issue_requests(gd::Host& host) {
             continue;
         }
         const std::shared_ptr<ModelFile> entry = it->second;
-        entry->state = FILE_READING;
         entry->error.clear();
-        entry->bytes.clear();
-        entry->buffers.clear();
+        entry->reading = 0;
         const std::weak_ptr<ModelFile> weak = entry;
         gd::Host* h = &host;
-        host.read_file_bytes(entry->path, [this, weak, h](gd::BytesAnswer answer) {
+        if (assets) {
+            // Parsed for another scene, which still shows it
+            if (std::shared_ptr<const ModelAsset> asset = assets->find(entry->path)) {
+                take_asset(*entry, std::move(asset));
+                host.request_redraw();
+                continue;
+            }
+            entry->reading =
+                assets->begin(entry->path, [weak, h](const std::shared_ptr<const ModelAsset>& asset,
+                                                     const std::string& error) {
+                    const std::shared_ptr<ModelFile> e = weak.lock();
+                    if (!e || e->state != FILE_READING) {
+                        return;
+                    }
+                    if (asset) {
+                        take_asset(*e, asset);
+                    } else if (!error.empty()) {
+                        fail(*e, error);
+                    } else {
+                        e->state = FILE_NEW; // the scene that read it stopped: read here
+                    }
+                    h->request_redraw();
+                });
+            if (entry->reading == 0) {
+                entry->state = FILE_READING; // another scene reads it: it waits for that
+                continue;
+            }
+        }
+        entry->state = FILE_READING;
+        entry->bytes.clear();
+        entry->buffers.clear();
+        // The scenes waiting for this reading hear when it stops before the model is made
+        const auto report = [shared = assets, path = entry->path,
+                             reading = entry->reading](const std::string& error) {
+            if (shared) {
+                shared->done(path, reading, nullptr, error);
+            }
+        };
+        host.read_file_bytes(entry->path, [this, weak, h, report](gd::BytesAnswer answer) {
             const std::shared_ptr<ModelFile> e = weak.lock();
             if (!e || e->state != FILE_READING) {
+                report("");
                 return;
             }
             if (answer.result != gd::BytesAnswer::Result::bytes) {
                 fail(*e, "the model file could not be read");
+                report(e->error);
                 h->request_redraw();
                 return;
             }
@@ -932,6 +1019,7 @@ void ModelSets::issue_requests(gd::Host& host) {
                 paths = model_buffer_paths(e->bytes, e->path);
             } catch (const std::exception& error) {
                 fail(*e, error.what());
+                report(e->error);
                 h->request_redraw();
                 return;
             }
@@ -942,13 +1030,15 @@ void ModelSets::issue_requests(gd::Host& host) {
             }
             e->buffers_wanted = wanted.size();
             for (const std::string& path : wanted) {
-                h->read_file_bytes(path, [this, weak, h, path](gd::BytesAnswer buffer) {
+                h->read_file_bytes(path, [this, weak, h, path, report](gd::BytesAnswer buffer) {
                     const std::shared_ptr<ModelFile> f = weak.lock();
                     if (!f || f->state != FILE_READING) {
+                        report("");
                         return;
                     }
                     if (buffer.result != gd::BytesAnswer::Result::bytes) {
                         fail(*f, "the model's buffer " + path + " could not be read");
+                        report(f->error);
                         h->request_redraw();
                         return;
                     }
