@@ -85,7 +85,7 @@ MapGlobe builds inside another CMake project, through `FetchContent` or
 include(FetchContent)
 FetchContent_Declare(mapglobe
     GIT_REPOSITORY https://github.com/cstausland/mapglobe.git
-    GIT_TAG v0.3.1)
+    GIT_TAG v0.4.0)
 FetchContent_MakeAvailable(mapglobe)
 target_link_libraries(my_app PRIVATE mapglobe::qt)
 ```
