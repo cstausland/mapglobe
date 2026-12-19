@@ -394,6 +394,40 @@ class GlobeWidget(QWidget):
         lists) of one value for each. None changes if one is refused."""
         self.globe.set_object_ranges(list(object_ids), starts, ends)
 
+    def set_object_transform(self, object_id, rotation=None, translation=None):
+        """Move a ShapeItem or a MeshItem wholly in the air as a whole, without building it
+        again: its points p (where they would be drawn without this) are drawn at rotation @
+        p + translation, in ECEF (rotation: 3 rows of 3 numbers, the identity if left out;
+        translation: metres, 0 if left out). An orbit drawn in an inertial frame is its
+        points turned about the Earth's axis at each tick. With neither, the object is back
+        where its points are. The item keeps the transform when it is made again.
+        ValueError for an unknown id, another kind of object, an item on the ground or with
+        heights from it or a wall down to it, or a rotation that is not one (within
+        1e-6)."""
+        self.globe.set_object_transform(object_id, rotation, translation)
+
+    def set_object_transforms(self, object_ids, rotations, translations=None):
+        """set_object_transform for many objects in one call: a list of ids, rotations as
+        an (n, 3, 3) array and translations as an (n, 3) array (NumPy or lists; 0 if left
+        out). None moves if one is refused."""
+        self.globe.set_object_transforms(list(object_ids), rotations, translations)
+
+    def set_segments(self, object_id, starts, ends, colours, width=2.0):
+        """Add or replace an object of straight segments (lines of sight, links): from
+        starts[i] to ends[i], each (lon, lat, height above the ellipsoid) in (n, 3) arrays
+        (NumPy or lists), in colours[i] (a list of one colour for each segment, or one colour
+        for all), width pixels across. Cheap enough to give again at each tick of a playback.
+        ValueError for counts that do not match, ends that are not numbers or a latitude
+        beyond -90 to 90, or a width not above 0."""
+        self.globe.set_segments(object_id, starts, ends, colours, width)
+
+    def set_object_points(self, object_id, lons, lats, alts=None):
+        """Give a PointSetItem's points anew (arrays, NumPy or lists; as many as wanted; alt
+        0 if left out), the rest of the item as it was: cheaper than adding it again at each
+        tick. ValueError for an unknown id, another kind of object, counts that do not
+        match, or values that are not numbers."""
+        self.globe.set_object_points(object_id, lons, lats, alts)
+
     def object_ids(self):
         return self.globe.object_ids()
 

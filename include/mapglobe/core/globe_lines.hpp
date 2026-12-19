@@ -153,16 +153,21 @@ using HeightBase = std::function<void(std::span<const double> lons, std::span<co
 /// application measures a track by), or none. A measured set can be cut to a range of
 /// them (ChunkedSet::range): line.vert cuts each segment where the range starts and ends,
 /// so a range that changes builds nothing again.
+///
+/// whole: chunks of up to CHUNK_SEGMENTS segments in line order rather than along the 10
+/// degree grid, for a set that is moved as a whole (an object's transform): where its points
+/// are says nothing of where it is drawn, and fewer chunks are fewer bounds to move.
 class LineSet : public globe_chunks::ChunkedSet {
 public:
     LineSet(globe_chunks::SetId id, std::span<const double> lons, std::span<const double> lats,
             std::span<const std::int64_t> starts, const LineStyle& style,
             std::span<const double> heights, double densify_step = 0.1,
             const std::string& path = "lonlat", const HeightBase& base = {},
-            std::span<const double> measures = {});
+            std::span<const double> measures = {}, bool whole = false);
 
     LineStyle style;
     std::string path;
+    bool whole = false;
     double height = 0.0;
     std::size_t segment_count = 0;
     double lift = 0.0;        // the largest lift of a vertex

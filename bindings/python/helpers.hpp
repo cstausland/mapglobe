@@ -96,6 +96,42 @@ inline std::string path_of(const py::handle& path) {
     return py::module_::import("os").attr("fspath")(path).cast<std::string>();
 }
 
+/// A transform: None, or (rotation, translation): 3 rows of 3 numbers and 3 numbers (metres,
+/// ECEF); from lists, tuples or arrays.
+inline std::optional<go::Transform> transform_of(const py::handle& value) {
+    if (value.is_none()) {
+        return std::nullopt;
+    }
+    const py::sequence pair = py::reinterpret_borrow<py::sequence>(value);
+    const py::sequence rows = py::reinterpret_borrow<py::sequence>(pair[0]);
+    if (py::len(pair) != 2 || py::len(rows) != 3) {
+        throw py::value_error(
+            "a transform is (rotation, translation): 3 rows of 3 numbers, and 3 numbers");
+    }
+    go::Transform t;
+    for (std::size_t r = 0; r < 3; ++r) {
+        const std::array<double, 3> row = numbers_of<3>(rows[r], "a rotation's row");
+        for (std::size_t c = 0; c < 3; ++c) {
+            t.rotation.m[r][c] = row[c];
+        }
+    }
+    const std::array<double, 3> shift = numbers_of<3>(pair[1], "a translation");
+    t.translation = {shift[0], shift[1], shift[2]};
+    return t;
+}
+
+/// A transform as (rotation rows, translation), or None.
+inline py::object transform_tuple(const std::optional<go::Transform>& t) {
+    if (!t) {
+        return py::none();
+    }
+    const auto row = [&](int r) {
+        return py::make_tuple(t->rotation.m[r][0], t->rotation.m[r][1], t->rotation.m[r][2]);
+    };
+    return py::make_tuple(py::make_tuple(row(0), row(1), row(2)),
+                          py::make_tuple(t->translation.x, t->translation.y, t->translation.z));
+}
+
 /// Colours: one string, or a list of them.
 inline std::vector<std::string> strings_of(const py::handle& values) {
     std::vector<std::string> out;

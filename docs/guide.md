@@ -135,6 +135,40 @@ item's own `shown`: the scene's range is the scene's, so set it on the item too.
 track's hidden parts are not picked. A track that grows from live data, its points not
 known ahead, is added again with its new points.
 
+**Meshes and lines moved as a whole.** A `ShapeItem` or a `MeshItem` can carry a
+`transform`: a rotation and a shift in ECEF (the Earth-centred, Earth-fixed frame, in
+metres), from where its points are as given to where they are drawn. A point p is drawn at
+rotation × p + translation, the lines between the points as they would be without it.
+`set_object_transform(id, transform)` changes it without building anything again (no
+transform: back where the points are), and `set_object_transforms(ids, transforms)` changes
+many in one call; all are checked first, and none moves if one is refused. An orbit drawn
+in an inertial frame is the same points turned about the Earth's axis at each tick: give
+its points as they are in that frame at one time, and at each tick the turn from then to
+now. A hundred orbits of 720 points are turned in well under a tenth of a millisecond a
+tick, and the frame after is as fast as one with nothing moving.
+
+Only an item wholly in the air moves this way: its heights (and a prism's top) count from
+sea level or the ellipsoid, not from the ground, and it has no wall down to the ground. What
+is on the ground or counts from it cannot move as a whole. The rotation must be one (within
+1e-6). Picking, culling and shadows follow the object where it is drawn, and a 2D map gets
+the moved outline from `map_outline(item)`. The item keeps its transform, so it stays where
+it was moved when it is made again. A shape with a transform has its lines in few pieces,
+which are quick to move: give it its transform when it is added (the identity, if it is
+not moved yet), or it is built again the first time it gets one.
+
+**Segments.** `set_segments(id, starts, ends, colours, width)` adds or replaces an object of
+straight segments: the lines of sight from a ground station to a satellite, or the links of
+a chain. Each end is lon, lat and a height above the ellipsoid, and `colours` is one colour
+for all or one for each segment. It is meant to be given again at each tick with the ends
+where they are then, at a microsecond or two a segment. The object is a `ShapeItem` with a
+ring for each segment ("straight", "ellipsoid", and `line_colours`, a colour for each
+ring's line), so it is picked, hidden and removed as other objects are. A `ShapeItem` of
+open lines can carry `line_colours` itself.
+
+**Point sets.** `set_object_points(id, lons, lats, alts)` gives a `PointSetItem` new points,
+as many as wanted, the rest of the item as it was: 10,000 points in about a millisecond and
+a half.
+
 **Following.** `follow_object(id, range_m, heading, tilt, turn, duration)` has the camera
 follow a model, a sphere, a cone or a label: at each frame it looks at the object's origin
 from `range_m` metres, with `heading` and `tilt` (degrees; tilt 0 looks straight down),

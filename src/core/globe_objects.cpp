@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <map>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
@@ -543,6 +544,15 @@ void validate(const Item& item) {
             throw std::invalid_argument("top_altitude_mode must be empty or one of " +
                                         joined(ALTITUDE_MODES));
         }
+        if (!shape->line_colours.empty()) {
+            if (shape->closed || corridor) {
+                throw std::invalid_argument(
+                    "line_colours are for open lines: not a closed shape or a corridor");
+            }
+            if (shape->line_colours.size() != shape->rings.size()) {
+                throw std::invalid_argument("line_colours need one colour for each ring");
+            }
+        }
     } else if (const auto* sphere = std::get_if<SphereItem>(&item)) {
         if (!finite({sphere->lon, sphere->lat, sphere->alt, sphere->heading, sphere->pitch,
                      sphere->roll, sphere->width}) ||
@@ -647,6 +657,47 @@ void validate(const Item& item) {
             }
         }
     }
+    if (const std::optional<Transform> transform = transform_of(item)) {
+        check_transform(item, *transform);
+    }
+}
+
+std::optional<Transform> transform_of(const Item& item) {
+    if (const auto* shape = std::get_if<ShapeItem>(&item)) {
+        return shape->transform;
+    }
+    if (const auto* mesh = std::get_if<MeshItem>(&item)) {
+        return mesh->transform;
+    }
+    return std::nullopt;
+}
+
+void check_transform(const Transform& transform) {
+    const Vec3& t = transform.translation;
+    if (!finite({t.x, t.y, t.z}) || !is_rotation(transform.rotation)) {
+        throw std::invalid_argument(
+            "a transform must be a rotation matrix (within 1e-6) and a shift of numbers");
+    }
+}
+
+void check_transform(const Item& item, const Transform& transform) {
+    check_transform(transform);
+    const auto* shape = std::get_if<ShapeItem>(&item);
+    if (shape == nullptr && !std::holds_alternative<MeshItem>(item)) {
+        throw std::invalid_argument("only a shape or a mesh takes a transform");
+    }
+    const std::string mode = altitude_mode_of(item);
+    if (mode == "ground" || mode == "relative" ||
+        (shape != nullptr &&
+         (shape->extrude || (shape->top_altitude && top_altitude_mode_of(*shape) == "relative")))) {
+        throw std::invalid_argument(
+            "a transform moves an item wholly in the air: its heights from sea level or the "
+            "ellipsoid, not on the ground or from it, and no wall down to the ground");
+    }
+}
+
+Motion motion_of(const Transform& transform) {
+    return {Vec3{}, transform.translation, transform.rotation};
 }
 
 ShapeItem as_drawn(const ShapeItem& item) {
@@ -735,10 +786,21 @@ std::vector<Ring> map_outline(const Item& item, const globe_terrain::HeightStore
         for (const Ring& ring : shape->rings) {
             count += ring.size();
         }
-        if (!shape->measures.empty() && shape->measures.size() == count) {
-            return shown_rings(*shape); // a track: as validate allows, an open line
+        std::vector<Ring> rings = !shape->measures.empty() && shape->measures.size() == count
+                                      ? shown_rings(*shape) // a track: an open line
+                                      : as_drawn(*shape).rings;
+        if (shape->transform) {
+            // Where its points are drawn
+            const Transform& t = *shape->transform;
+            for (Ring& ring : rings) {
+                for (GeoPoint& p : ring) {
+                    const gm::Geodetic g = gm::point_to_geodetic(
+                        t.rotation * gm::geodetic_point(p[0], p[1], p[2]) + t.translation);
+                    p = {g.lon, g.lat, g.height};
+                }
+            }
         }
-        return as_drawn(*shape).rings;
+        return rings;
     }
     if (const auto* sphere = std::get_if<SphereItem>(&item)) {
         const gvol::FlatEllipse e =
@@ -1025,9 +1087,58 @@ Item scaled(const Item& item, double factor) {
     return out;
 }
 
+namespace {
+
+/// A shape with line colours as one shape for each colour (in the order they first come),
+/// each with its rings and their measures.
+std::vector<Item> by_colour(const ShapeItem& shape) {
+    ShapeItem blank = shape;
+    blank.rings.clear();
+    blank.measures.clear();
+    blank.line_colours.clear();
+    std::vector<ShapeItem> out;
+    std::map<std::string, std::size_t> index;
+    std::size_t at = 0; // the ring's first measure
+    for (std::size_t k = 0; k < shape.rings.size(); ++k) {
+        const std::string& colour = shape.line_colours[k];
+        const auto [it, added] = index.try_emplace(colour, out.size());
+        if (added) {
+            out.push_back(blank);
+            out.back().colour = colour;
+        }
+        ShapeItem& group = out[it->second];
+        const Ring& ring = shape.rings[k];
+        group.rings.push_back(ring);
+        if (!shape.measures.empty()) {
+            const auto first = shape.measures.begin() + static_cast<std::ptrdiff_t>(at);
+            group.measures.insert(group.measures.end(), first,
+                                  first + static_cast<std::ptrdiff_t>(ring.size()));
+        }
+        at += ring.size();
+    }
+    return {out.begin(), out.end()};
+}
+
+} // namespace
+
 std::vector<Part> build_parts(const Item& given, const std::string& object_id, double floor,
                               const globe_terrain::HeightStore* store) {
     validate(given);
+    if (const auto* shape = std::get_if<ShapeItem>(&given);
+        shape != nullptr && !shape->line_colours.empty()) {
+        // A set for each colour: "line", "line 2", ... (and their walls)
+        std::vector<Part> parts;
+        const std::vector<Item> groups = by_colour(*shape);
+        for (std::size_t g = 0; g < groups.size(); ++g) {
+            for (Part& part : build_parts(groups[g], object_id, floor, store)) {
+                if (g > 0) {
+                    part.set->set_id.second += " " + std::to_string(g + 1);
+                }
+                parts.push_back(std::move(part));
+            }
+        }
+        return parts;
+    }
     if (std::holds_alternative<Grid3DItem>(given)) {
         return {}; // the scene's volumes draw it (volume_of)
     }
@@ -1056,9 +1167,10 @@ std::vector<Part> build_parts(const Item& given, const std::string& object_id, d
                                      shape->gap,
                                      shape->dash2,
                                      shape->gap2};
+        const bool whole = shape->transform.has_value(); // moved as a whole: few chunks
         auto line_set = std::make_shared<gl::LineSet>(
             part_id(object_id, "line"), r.lons, r.lats, r.starts, style, r.alts,
-            line_step(mode, base, r), shape->interpolation, base, shape->measures);
+            line_step(mode, base, r), shape->interpolation, base, shape->measures, whole);
         if (!shape->measures.empty()) {
             line_set->range = gc::MeasureRange{shape->shown[0], shape->shown[1]};
         }
@@ -1078,7 +1190,7 @@ std::vector<Part> build_parts(const Item& given, const std::string& object_id, d
                              std::make_shared<gl::LineSet>(
                                  part_id(object_id, "top line"), r.lons, r.lats, r.starts, style,
                                  tops, line_step(top_mode, top_base, r), shape->interpolation,
-                                 top_base)});
+                                 top_base, std::span<const double>{}, whole)});
             if (shape->vertical_edges) {
                 // One line up each corner (a ring's closing point repeats its first).
                 std::vector<std::uint8_t> corner(r.lons.size(), 1);
@@ -1107,8 +1219,9 @@ std::vector<Part> build_parts(const Item& given, const std::string& object_id, d
                 }
                 parts.push_back(
                     {PartKind::lines,
-                     std::make_shared<gl::LineSet>(part_id(object_id, "edges"), lons, lats, starts,
-                                                   style, alts, DENSIFY_STEP, "straight")});
+                     std::make_shared<gl::LineSet>(
+                         part_id(object_id, "edges"), lons, lats, starts, style, alts, DENSIFY_STEP,
+                         "straight", gl::HeightBase{}, std::span<const double>{}, whole)});
             }
         }
         if (shape->extrude) {
@@ -1296,6 +1409,12 @@ std::vector<Part> build_parts(const Item& given, const std::string& object_id, d
                                    part_id(object_id, "model"), model->model, at.frame, at.height,
                                    model->scale, model->minimum_pixel_size, model->maximum_scale,
                                    colour_or(model->tint, {1.0, 1.0, 1.0, 1.0}), model->nodes)});
+    }
+    if (const std::optional<Transform> transform = transform_of(given)) {
+        const Motion motion = motion_of(*transform);
+        for (Part& part : parts) {
+            part.set->set_motion(motion);
+        }
     }
     return parts;
 }

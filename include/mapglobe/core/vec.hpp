@@ -84,6 +84,27 @@ inline Mat3 transpose(const Mat3& a) {
     return r;
 }
 
+inline double determinant(const Mat3& a) {
+    return a.m[0][0] * (a.m[1][1] * a.m[2][2] - a.m[1][2] * a.m[2][1]) -
+           a.m[0][1] * (a.m[1][0] * a.m[2][2] - a.m[1][2] * a.m[2][0]) +
+           a.m[0][2] * (a.m[1][0] * a.m[2][1] - a.m[1][1] * a.m[2][0]);
+}
+
+/// A rotation: its values numbers, its rows of length 1 and square to each other (within
+/// tolerance), and not a mirror (determinant above 0).
+inline bool is_rotation(const Mat3& a, double tolerance = 1e-6) {
+    const Mat3 product = transpose(a) * a;
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            if (!std::isfinite(a.m[r][c]) ||
+                !(std::abs(product.m[r][c] - (r == c ? 1.0 : 0.0)) <= tolerance)) {
+                return false;
+            }
+        }
+    }
+    return determinant(a) > 0.0;
+}
+
 struct Mat4 {
     double m[4][4] = {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}};
 

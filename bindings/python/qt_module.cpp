@@ -336,6 +336,87 @@ PYBIND11_MODULE(_qt, m) {
                                     std::span<const double>(ends.data(), object_ids.size()));
             },
             py::arg("object_ids"), py::arg("starts"), py::arg("ends"))
+        .def(
+            "set_object_transform",
+            [](mq::GlobeView& v, const std::string& object_id, const py::object& rotation,
+               const py::object& translation) {
+                if (rotation.is_none() && translation.is_none()) {
+                    v.set_object_transform(object_id, std::nullopt);
+                    return;
+                }
+                go::Transform t;
+                if (!rotation.is_none()) {
+                    t = *transform_of(py::make_tuple(rotation, py::make_tuple(0.0, 0.0, 0.0)));
+                }
+                if (!translation.is_none()) {
+                    const std::array<double, 3> s = numbers_of<3>(translation, "a translation");
+                    t.translation = {s[0], s[1], s[2]};
+                }
+                v.set_object_transform(object_id, t);
+            },
+            py::arg("object_id"), py::arg("rotation") = py::none(),
+            py::arg("translation") = py::none())
+        .def(
+            "set_object_transforms",
+            [](mq::GlobeView& v, const std::vector<std::string>& object_ids,
+               const Doubles& rotations, const std::optional<Doubles>& translations) {
+                const auto n = static_cast<py::ssize_t>(object_ids.size());
+                if (rotations.ndim() != 3 || rotations.shape(0) != n || rotations.shape(1) != 3 ||
+                    rotations.shape(2) != 3) {
+                    throw std::invalid_argument(
+                        "set_object_transforms needs a 3 x 3 rotation for each object");
+                }
+                if (translations && (translations->ndim() != 2 || translations->shape(0) != n ||
+                                     translations->shape(1) != 3)) {
+                    throw std::invalid_argument(
+                        "set_object_transforms needs a translation of 3 numbers for each object");
+                }
+                const double* r = rotations.data();
+                const double* t = translations ? translations->data() : nullptr;
+                std::vector<go::Transform> transforms(object_ids.size());
+                for (std::size_t i = 0; i < transforms.size(); ++i) {
+                    for (std::size_t k = 0; k < 9; ++k) {
+                        transforms[i].rotation.m[k / 3][k % 3] = r[i * 9 + k];
+                    }
+                    if (t != nullptr) {
+                        transforms[i].translation = {t[i * 3], t[i * 3 + 1], t[i * 3 + 2]};
+                    }
+                }
+                v.set_object_transforms(object_ids, transforms);
+            },
+            py::arg("object_ids"), py::arg("rotations"), py::arg("translations") = py::none())
+        .def(
+            "set_segments",
+            [](mq::GlobeView& v, const std::string& object_id, const Doubles& starts,
+               const Doubles& ends, const py::object& colours, double width) {
+                const auto points = [](const Doubles& a) {
+                    std::vector<go::GeoPoint> out;
+                    if (a.size() == 0) {
+                        return out;
+                    }
+                    if (a.ndim() != 2 || a.shape(1) != 3) {
+                        throw std::invalid_argument(
+                            "set_segments needs (lon, lat, height) for each end");
+                    }
+                    out.resize(static_cast<std::size_t>(a.shape(0)));
+                    const double* d = a.data();
+                    for (std::size_t i = 0; i < out.size(); ++i) {
+                        out[i] = {d[i * 3], d[i * 3 + 1], d[i * 3 + 2]};
+                    }
+                    return out;
+                };
+                v.set_segments(object_id, points(starts), points(ends), strings_of(colours), width);
+            },
+            py::arg("object_id"), py::arg("starts"), py::arg("ends"), py::arg("colours"),
+            py::arg("width") = 2.0)
+        .def(
+            "set_object_points",
+            [](mq::GlobeView& v, const std::string& object_id, const Doubles& lons,
+               const Doubles& lats, const std::optional<Doubles>& alts) {
+                v.set_object_points(object_id, span_of(lons), span_of(lats),
+                                    alts ? span_of(*alts) : std::span<const double>{});
+            },
+            py::arg("object_id"), py::arg("lons"), py::arg("lats"), py::arg("alts") = py::none())
         .def("object_ids", &mq::GlobeView::object_ids)
         .def("object_at", &mq::GlobeView::object_at)
         .def("set_tile_download_enabled", &mq::GlobeView::set_tile_download_enabled)

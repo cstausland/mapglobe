@@ -731,6 +731,28 @@ void GlobeView::set_object_ranges(std::span<const std::string> object_ids,
     scene_->set_object_ranges(object_ids, froms, tos);
 }
 
+void GlobeView::set_object_transform(const std::string& object_id,
+                                     const std::optional<globe_objects::Transform>& transform) {
+    scene_->set_object_transform(object_id, transform);
+}
+
+void GlobeView::set_object_transforms(std::span<const std::string> object_ids,
+                                      std::span<const globe_objects::Transform> transforms) {
+    scene_->set_object_transforms(object_ids, transforms);
+}
+
+void GlobeView::set_segments(const std::string& object_id,
+                             std::span<const globe_objects::GeoPoint> starts,
+                             std::span<const globe_objects::GeoPoint> ends,
+                             std::span<const std::string> colours, double width) {
+    scene_->set_segments(object_id, starts, ends, colours, width);
+}
+
+void GlobeView::set_object_points(const std::string& object_id, std::span<const double> lons,
+                                  std::span<const double> lats, std::span<const double> alts) {
+    scene_->set_object_points(object_id, lons, lats, alts);
+}
+
 std::vector<std::string> GlobeView::object_ids() const {
     return scene_->object_ids();
 }

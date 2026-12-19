@@ -155,9 +155,10 @@ void ChunkedSet::set_motion(const std::optional<Motion>& moved) {
         const double r = radii[i];
         centres[i] = c;
         // The horizon point of the cube round the sphere, which holds it
-        std::vector<Vec3> corners;
+        std::array<Vec3, 8> corners;
         for (int k = 0; k < 8; ++k) {
-            corners.push_back(c + Vec3{k & 1 ? r : -r, k & 2 ? r : -r, k & 4 ? r : -r});
+            corners[static_cast<std::size_t>(k)] =
+                c + Vec3{k & 1 ? r : -r, k & 2 ? r : -r, k & 4 ? r : -r};
         }
         const std::optional<Vec3> h = gm::horizon_culling_point(corners, c);
         horizons[i] = h ? *h : Vec3{nan, nan, nan};

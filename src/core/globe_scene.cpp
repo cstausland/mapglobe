@@ -396,6 +396,135 @@ void GlobeScene::set_object_ranges(std::span<const std::string> object_ids,
     }
 }
 
+void GlobeScene::set_object_transform(const std::string& object_id,
+                                      const std::optional<go::Transform>& transform) {
+    if (transform) {
+        const std::string ids[1] = {object_id};
+        const go::Transform transforms[1] = {*transform};
+        set_object_transforms(ids, transforms);
+        return;
+    }
+    const auto it = objects.find(object_id);
+    if (it == objects.end()) {
+        throw std::invalid_argument("there is no object " + object_id);
+    }
+    SceneObject& entry = it->second;
+    if (auto* shape_item = std::get_if<go::ShapeItem>(&entry.item)) {
+        shape_item->transform.reset();
+    } else if (auto* mesh_item = std::get_if<go::MeshItem>(&entry.item)) {
+        mesh_item->transform.reset();
+    } else {
+        throw std::invalid_argument("only a shape or a mesh takes a transform");
+    }
+    for (auto& [kind, part] : entry.parts) {
+        part->set_motion(std::nullopt);
+    }
+    host.request_redraw();
+}
+
+void GlobeScene::set_object_transforms(std::span<const std::string> object_ids,
+                                       std::span<const go::Transform> transforms) {
+    if (object_ids.size() != transforms.size()) {
+        throw std::invalid_argument("set_object_transforms needs one transform for each object");
+    }
+    std::vector<SceneObject*> due;
+    due.reserve(object_ids.size());
+    for (std::size_t i = 0; i < object_ids.size(); ++i) {
+        const auto it = objects.find(object_ids[i]);
+        if (it == objects.end()) {
+            throw std::invalid_argument("there is no object " + object_ids[i]);
+        }
+        if (go::transform_of(it->second.item)) {
+            go::check_transform(transforms[i]); // the item was checked when it took one
+        } else {
+            go::check_transform(it->second.item, transforms[i]);
+        }
+        due.push_back(&it->second);
+    }
+    for (std::size_t i = 0; i < due.size(); ++i) {
+        SceneObject& entry = *due[i];
+        if (auto* shape_item = std::get_if<go::ShapeItem>(&entry.item)) {
+            if (!shape_item->transform) {
+                // Its first: built again, its lines in few chunks (globe_lines::LineSet's
+                // whole), which are cheaper to move
+                go::ShapeItem moved = *shape_item;
+                moved.transform = transforms[i];
+                add_object(moved, object_ids[i]);
+                continue;
+            }
+            shape_item->transform = transforms[i];
+        } else {
+            std::get<go::MeshItem>(entry.item).transform = transforms[i];
+        }
+        const Motion motion = go::motion_of(transforms[i]);
+        for (auto& [kind, part] : entry.parts) {
+            part->set_motion(motion);
+        }
+    }
+    if (!due.empty()) {
+        host.request_redraw();
+    }
+}
+
+void GlobeScene::set_segments(const std::string& object_id, std::span<const go::GeoPoint> starts,
+                              std::span<const go::GeoPoint> ends,
+                              std::span<const std::string> colours, double width) {
+    if (ends.size() != starts.size() || (colours.size() != 1 && colours.size() != starts.size())) {
+        throw std::invalid_argument(
+            "set_segments needs an end for each start, and one colour or one for each segment");
+    }
+    if (!(std::isfinite(width) && width > 0.0)) {
+        throw std::invalid_argument("the segments' width must be above 0");
+    }
+    go::ShapeItem item;
+    item.interpolation = "straight";
+    item.altitude_mode = "ellipsoid";
+    item.width = width;
+    item.rings.reserve(starts.size());
+    for (std::size_t i = 0; i < starts.size(); ++i) {
+        for (const go::GeoPoint& p : {starts[i], ends[i]}) {
+            if (!std::isfinite(p[0]) || !std::isfinite(p[2]) || !(std::abs(p[1]) <= 90.0)) {
+                throw std::invalid_argument(
+                    "a segment's ends must be numbers, their latitudes -90 to 90");
+            }
+        }
+        item.rings.push_back({starts[i], ends[i]});
+    }
+    if (colours.size() == 1) {
+        item.colour = colours[0];
+    } else {
+        item.line_colours.assign(colours.begin(), colours.end());
+    }
+    add_object(item, object_id);
+}
+
+void GlobeScene::set_object_points(const std::string& object_id, std::span<const double> lons,
+                                   std::span<const double> lats, std::span<const double> alts) {
+    const auto it = objects.find(object_id);
+    if (it == objects.end()) {
+        throw std::invalid_argument("there is no object " + object_id);
+    }
+    if (!std::holds_alternative<go::PointSetItem>(it->second.item)) {
+        throw std::invalid_argument("only a point set takes points");
+    }
+    if (lats.size() != lons.size() || (!alts.empty() && alts.size() != lons.size())) {
+        throw std::invalid_argument(
+            "set_object_points needs a latitude (and an alt, if any) for each longitude");
+    }
+    std::vector<go::GeoPoint> given(lons.size());
+    for (std::size_t i = 0; i < given.size(); ++i) {
+        given[i] = {lons[i], lats[i], alts.empty() ? 0.0 : alts[i]};
+        if (!std::isfinite(lons[i]) || !std::isfinite(given[i][2]) ||
+            !(std::abs(lats[i]) <= 90.0)) {
+            throw std::invalid_argument("a point set's points must be numbers, their latitudes "
+                                        "-90 to 90");
+        }
+    }
+    go::Item item = it->second.item;
+    std::get<go::PointSetItem>(item).points = std::move(given);
+    add_object(item, object_id);
+}
+
 void GlobeScene::move_object(const std::string& object_id, SceneObject& entry, go::Item item) {
     if (!entry.built || go::heights_all_zero(item) != go::heights_all_zero(entry.item)) {
         add_object(item, object_id); // on the ground now, or no longer: made again
@@ -1337,23 +1466,8 @@ double GlobeScene::max_distance() const {
 }
 
 void GlobeScene::set_star_rotation(std::optional<Mat3> j2000_to_ecef) {
-    if (j2000_to_ecef) {
-        const Mat3& m = *j2000_to_ecef;
-        const Mat3 product = transpose(m) * m;
-        for (int r = 0; r < 3; ++r) {
-            for (int c = 0; c < 3; ++c) {
-                if (!std::isfinite(m.m[r][c]) ||
-                    std::abs(product.m[r][c] - (r == c ? 1.0 : 0.0)) > 1e-6) {
-                    throw std::invalid_argument("the stars' rotation must be a rotation matrix");
-                }
-            }
-        }
-        const double det = m.m[0][0] * (m.m[1][1] * m.m[2][2] - m.m[1][2] * m.m[2][1]) -
-                           m.m[0][1] * (m.m[1][0] * m.m[2][2] - m.m[1][2] * m.m[2][0]) +
-                           m.m[0][2] * (m.m[1][0] * m.m[2][1] - m.m[1][1] * m.m[2][0]);
-        if (det < 0.0) {
-            throw std::invalid_argument("the stars' rotation must be a rotation matrix");
-        }
+    if (j2000_to_ecef && !is_rotation(*j2000_to_ecef)) {
+        throw std::invalid_argument("the stars' rotation must be a rotation matrix");
     }
     star_rotation_ = j2000_to_ecef;
     host.request_redraw();

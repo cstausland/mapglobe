@@ -41,6 +41,7 @@
 #include <mapglobe/core/globe_meshes.hpp>
 #include <mapglobe/core/globe_models.hpp>
 #include <mapglobe/core/globe_terrain.hpp>
+#include <mapglobe/core/vec.hpp>
 
 #include <array>
 #include <cstdint>
@@ -133,6 +134,17 @@ struct LabelItem {
     std::string altitude_mode = "auto";
 };
 
+/// A rigid motion in ECEF (a ShapeItem's or a MeshItem's `transform`): a point as given (its
+/// lon, lat and alt, where it would be drawn without one) is drawn at rotation * p +
+/// translation. An orbit drawn in an inertial frame is its points turned about the Earth's
+/// axis at each tick (GlobeScene::set_object_transform). Only for an item wholly in the
+/// air (check_transform): what is on the ground, counted from it or reaches down to it
+/// cannot move as a whole.
+struct Transform {
+    Mat3 rotation = Mat3::identity();
+    Vec3 translation;
+};
+
 /// Rings of points, open (lines) or closed (polygons), like GeoShapeItem. interpolation:
 /// how the edges run between the points (globe_lines::PATHS). Closed shapes are filled in
 /// fill_colour ("" for none), even-odd. top_altitude: a prism from the rings up to there,
@@ -150,6 +162,9 @@ struct LabelItem {
 /// infinite) is drawn, the line and its wall cut where it starts and ends, between points
 /// too; GlobeScene::set_object_range changes it without building anything again. A 2D map
 /// draws the same part (map_outline).
+/// line_colours (open shapes only, not corridors): a colour for each ring's line, in place
+/// of colour (rings of one colour are drawn as one set; GlobeScene::set_segments).
+/// transform: the shape moved as a whole (Transform); a 2D map draws it moved too.
 struct ShapeItem {
     std::vector<Ring> rings;
     bool closed = false;
@@ -172,16 +187,19 @@ struct ShapeItem {
     std::vector<double> measures;
     std::array<double, 2> shown = {-std::numeric_limits<double>::infinity(),
                                    std::numeric_limits<double>::infinity()};
+    std::vector<std::string> line_colours;
+    std::optional<Transform> transform;
 };
 
 /// Triangles between points, in one colour (colours of one) or one per point. lit: shaded
-/// in the lit look.
+/// in the lit look. transform: the mesh moved as a whole (Transform).
 struct MeshItem {
     std::vector<GeoPoint> points;
     std::vector<globe_meshes::Triangle> triangles;
     std::vector<std::string> colours = {"#808080"};
     bool lit = true;
     std::string altitude_mode = "auto";
+    std::optional<Transform> transform;
 };
 
 /// A sphere or an ellipsoid: its centre at lon, lat, alt (alt
@@ -371,8 +389,20 @@ using Item = std::variant<PointSetItem, LabelItem, ShapeItem, MeshItem, SphereIt
 /// corridor); and for a corridor on a closed or "straight" shape, or unknown corners; and
 /// for a sphere, a cone, an image or a grid that is not as described above (a cone with
 /// both a target and a direction, an image with neither a box nor corners, a grid without
-/// rows x cols levels or with a colour that is not one, among others).
+/// rows x cols levels or with a colour that is not one, among others); and for line
+/// colours or a transform that check_transform refuses.
 void validate(const Item& item);
+/// Throws std::invalid_argument unless the transform's values are numbers and its rotation
+/// is one (within 1e-6; is_rotation).
+void check_transform(const Transform& transform);
+/// The same, and unless the item can take it: a ShapeItem or a MeshItem wholly in the air
+/// (its heights, and a prism's top, counted from sea level or the ellipsoid, not on the
+/// ground or from it; no wall down to the ground).
+void check_transform(const Item& item, const Transform& transform);
+/// The motion that draws the points as given where the transform puts them.
+Motion motion_of(const Transform& transform);
+/// A shape's or a mesh's transform; nothing for the other items.
+std::optional<Transform> transform_of(const Item& item);
 
 /// A corridor (corridor_width above 0) as the closed shape of its bands; any other shape as
 /// it is.
@@ -424,11 +454,12 @@ std::shared_ptr<globe_meshes::MeshPart> wall_under(const globe_lines::LineSet& l
 /// "relative" and "msl" heights count from.
 std::vector<Part> shape_fill(const ShapeItem& item, const std::string& object_id, RingArrays rings,
                              double floor = 0.0, const globe_terrain::HeightStore* store = nullptr);
-/// The parts of one object (validated first). Part ids are (object_id, role). store: what
-/// "relative" and "msl" heights count from (null, or without terrain: the ellipsoid), and
-/// the vertical exaggeration: the heights are drawn that many times as
-/// high above what they count from, and heights above the ellipsoid that many times as high
-/// above sea level.
+/// The parts of one object (validated first), moved by its transform. Part ids are
+/// (object_id, role); a shape with line colours has a line (and a wall) for each colour,
+/// "line", "line 2" and on. store: what "relative" and "msl" heights count from (null, or
+/// without terrain: the ellipsoid), and the vertical exaggeration: the heights are drawn
+/// that many times as high above what they count from, and heights above the ellipsoid
+/// that many times as high above sea level.
 std::vector<Part> build_parts(const Item& item, const std::string& object_id, double floor = 0.0,
                               const globe_terrain::HeightStore* store = nullptr);
 /// The object has parts that reach down to the floor.

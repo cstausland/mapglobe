@@ -343,6 +343,33 @@ public:
     /// changes if one is refused.
     void set_object_ranges(std::span<const std::string> object_ids, std::span<const double> froms,
                            std::span<const double> tos);
+    /// Move a shape or a mesh wholly in the air as a whole (globe_objects::Transform: a
+    /// rotation and a shift in ECEF from its points as given), without building it again;
+    /// nothing: back where its points are. Its item takes the transform, so it keeps it when
+    /// it is made again. Throws std::invalid_argument for an unknown id, or an object or a
+    /// transform that globe_objects::check_transform refuses.
+    void set_object_transform(const std::string& object_id,
+                              const std::optional<globe_objects::Transform>& transform);
+    /// Many objects, transforms[i] for object_ids[i]. All are checked first: none moves if
+    /// one is refused.
+    void set_object_transforms(std::span<const std::string> object_ids,
+                               std::span<const globe_objects::Transform> transforms);
+    /// Add or replace an object of straight segments (lines of sight): from starts[i] to
+    /// ends[i] (lon, lat and height above the ellipsoid), in colours[i] (or colours[0] for
+    /// all), width pixels across. It is a ShapeItem with a ring for each segment
+    /// ("straight", "ellipsoid", line_colours), meant to be given again at each tick.
+    /// Throws std::invalid_argument for counts that do not match, ends that are not
+    /// numbers or a latitude beyond -90 to 90, or a width not above 0.
+    void set_segments(const std::string& object_id, std::span<const globe_objects::GeoPoint> starts,
+                      std::span<const globe_objects::GeoPoint> ends,
+                      std::span<const std::string> colours, double width = 2.0);
+    /// A point set's points given anew (a PointSetItem object's; as many as wanted; alts:
+    /// one for each point, or none for 0), the rest of the item as it was: made again,
+    /// with its drop lines. Throws std::invalid_argument for an unknown id, an object that
+    /// is not a point set, counts that do not match, or points that are not numbers or a
+    /// latitude beyond -90 to 90.
+    void set_object_points(const std::string& object_id, std::span<const double> lons,
+                           std::span<const double> lats, std::span<const double> alts = {});
     std::vector<std::string> object_ids() const;
     void remove_parts(SceneObject& entry);
 

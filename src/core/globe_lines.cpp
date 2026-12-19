@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <geodesic.h>
+#include <numeric>
 #include <stdexcept>
 
 namespace mapglobe::globe_lines {
@@ -262,8 +263,8 @@ Densified densify(std::span<const double> lons, std::span<const double> lats,
 LineSet::LineSet(gc::SetId id, std::span<const double> lons, std::span<const double> lats,
                  std::span<const std::int64_t> starts, const LineStyle& style_,
                  std::span<const double> heights, double densify_step, const std::string& path_,
-                 const HeightBase& base, std::span<const double> measures)
-    : ChunkedSet(std::move(id)), style(style_), path(path_) {
+                 const HeightBase& base, std::span<const double> measures, bool whole_)
+    : ChunkedSet(std::move(id)), style(style_), path(path_), whole(whole_) {
     const std::size_t n = lons.size();
     std::vector<double> all(n);
     for (std::size_t i = 0; i < n; ++i) {
@@ -370,6 +371,16 @@ void LineSet::build(std::span<const double> lons_in, std::span<const double> lat
         dist_a[k] = (cumulative[k] - length[k]) - part_offset[part_of[k]]; // exactly 0 at a start
         dist_b[k] = dist_a[k] + length[k];
     }
+    segment_count = first.size();
+    if (whole) {
+        // In line order
+        for (std::size_t at = 0; at < first.size(); at += CHUNK_SEGMENTS) {
+            std::vector<std::size_t> index(std::min(CHUNK_SEGMENTS, first.size() - at));
+            std::iota(index.begin(), index.end(), at);
+            add_chunk(index, a, b, dist_a, dist_b, first);
+        }
+        return;
+    }
     // Chunks along the 10 degree grid, by each segment's first point.
     std::vector<double> first_lons(first.size());
     std::vector<double> first_lats(first.size());
@@ -380,7 +391,6 @@ void LineSet::build(std::span<const double> lons_in, std::span<const double> lat
     for (const auto& index : gc::cell_groups(first_lons, first_lats, CHUNK_SEGMENTS)) {
         add_chunk(index, a, b, dist_a, dist_b, first);
     }
-    segment_count = first.size();
 }
 
 void LineSet::add_chunk(const std::vector<std::size_t>& index, const std::vector<Vec3>& a,

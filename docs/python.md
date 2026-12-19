@@ -104,6 +104,30 @@ timer.start(16)
 For many objects, `set_object_poses(ids, lons, lats, alts, headings, pitches, rolls)` and
 `set_object_ranges(ids, starts, ends)` take arrays, one value for each object, in one call.
 
+A `ShapeItem` or a `MeshItem` in the air moves as a whole with its `transform=(rotation,
+translation)`: a 3 × 3 rotation (nested lists or an array) and three numbers, in ECEF
+metres. `set_object_transform(id, rotation, translation)` changes it (with neither, the
+object is back where its points are), and `set_object_transforms(ids, rotations,
+translations)` takes an (n, 3, 3) and an (n, 3) array. An orbit whose points are given in
+an inertial frame turns with the Earth. Here `points` are its (lon, lat, height above the
+ellipsoid) in that frame at one time, as if it were the Earth's, from the application's own
+orbit code:
+
+```python
+orbit = mg.ShapeItem([points], closed=True, interpolation="straight",
+                     altitude_mode="ellipsoid", transform=(np.eye(3), (0.0, 0.0, 0.0)))
+globe.add_object(orbit, "orbit")
+
+def turn(seconds):                                 # since the time the points are for
+    angle = np.radians(-0.0041780746 * seconds)    # the Earth's turn, degrees a second
+    c, s = np.cos(angle), np.sin(angle)
+    globe.set_object_transform("orbit", [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+```
+
+`set_segments(id, starts, ends, colours, width)` takes (n, 3) arrays of lon, lat and height
+above the ellipsoid, and a colour for each segment or one for all; `set_object_points(id,
+lons, lats, alts)` takes arrays.
+
 `GlobeWidget`'s signals are named as a 2D map widget's often are: `statusChanged`,
 `viewChanged`, `objectClicked`, `objectHovered`, `emptyClicked`, `doubleClicked`,
 `contextMenuRequested`, `pointClicked`, `pointHovered`, `handleDragged`,

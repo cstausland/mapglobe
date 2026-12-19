@@ -532,6 +532,91 @@ class CppWidgetTest(WidgetChecks, unittest.TestCase):
             with self.assertRaises(ValueError):
                 refused()
 
+    def test_transforms_segments_and_points(self):
+        impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
+        import numpy
+        identity = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+        # A red line 50 km up, two degrees east of the centre, turned there about the
+        # Earth's axis
+        line = impl.ShapeItem([[[lon + 2.0, lat - 0.5, 50000.0], [lon + 2.0, lat + 0.5, 50000.0]]],
+                              colour="#ff0000", width=8.0, altitude_mode="ellipsoid",
+                              transform=(numpy.eye(3), [0, 0, 0]))
+        self.assertEqual(line.transform, (identity, (0.0, 0.0, 0.0)))
+        self.globe.add_object(line, "line")
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE), ("", -1))
+        turn = math.radians(-2.0)
+        rotation = ((math.cos(turn), -math.sin(turn), 0.0), (math.sin(turn), math.cos(turn), 0.0),
+                    (0.0, 0.0, 1.0))
+        self.globe.set_object_transform("line", rotation)
+        image = self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE)[0], "line")
+        self.assertEqual(image.pixelColor(image.width() // 2, image.height() // 2).name(),
+                         "#ff0000")
+        # Back where its points are, and many in one call from arrays
+        self.globe.set_object_transform("line")
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE), ("", -1))
+        self.globe.set_object_transforms(["line"], numpy.array([rotation]),
+                                         numpy.zeros((1, 3)))
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE)[0], "line")
+        mesh = impl.MeshItem([[lon, lat, 1000.0], [lon + 0.1, lat, 1000.0], [lon, lat + 0.1, 1000.0]],
+                             [[0, 1, 2]], transform=(identity, (1.0, 2.0, 3.0)))
+        self.assertEqual(mesh.transform, (identity, (1.0, 2.0, 3.0)))
+        mesh.transform = None
+        self.assertIsNone(mesh.transform)
+        self.globe.add_object(impl.SphereItem(lon + 3.0, lat + 1.0, 1000.0), "sphere")
+        for refused in (lambda: self.globe.set_object_transform("nobody", rotation),
+                        lambda: self.globe.set_object_transform("sphere", rotation),
+                        lambda: self.globe.set_object_transform("line", numpy.eye(3) * 2.0),
+                        lambda: self.globe.set_object_transform("line", translation=[0.0, 1.0]),
+                        lambda: self.globe.set_object_transforms(["line", "line"],
+                                                                 numpy.array([rotation])),
+                        lambda: impl.ShapeItem([[[lon, lat], [lon + 1.0, lat]]],
+                                               transform=(identity, (0.0, 0.0, 0.0))),
+                        lambda: impl.ShapeItem([[[lon, lat, 10.0], [lon + 1.0, lat, 10.0]]],
+                                               transform=(identity[:2], (0.0, 0.0, 0.0)))):
+            with self.assertRaises(ValueError):
+                refused()
+        self.globe.remove_object_id("line")
+
+        # Segments across the centre, a colour each; given again with one colour
+        starts = numpy.array([[lon - 1.0, lat, 10000.0], [lon, lat - 0.5, 10000.0]])
+        ends = numpy.array([[lon + 1.0, lat, 10000.0], [lon, lat + 0.5, 10000.0]])
+        self.globe.set_segments("links", starts, ends, ["#00ff00", "#0000ff"], width=6.0)
+        image = self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE)[0], "links")
+        self.assertIn(image.pixelColor(image.width() // 2, image.height() // 2).name(),
+                      ("#00ff00", "#0000ff"))
+        self.globe.set_segments("links", starts.tolist(), ends.tolist(), "#ff00ff", width=6.0)
+        image = self.settle()
+        self.assertEqual(image.pixelColor(image.width() // 2, image.height() // 2).name(),
+                         "#ff00ff")
+        for refused in (lambda: self.globe.set_segments("x", starts, ends[:1], "#ff00ff"),
+                        lambda: self.globe.set_segments("x", starts[:, :2], ends[:, :2],
+                                                        "#ff00ff"),
+                        lambda: self.globe.set_segments("x", starts, ends, ["#ff00ff"] * 3),
+                        lambda: self.globe.set_segments("x", starts, ends, "#ff00ff", 0.0)):
+            with self.assertRaises(ValueError):
+                refused()
+        self.globe.remove_object_id("links")
+
+        # A point set's points given anew, from arrays
+        self.globe.add_object(impl.PointSetItem([[lon + 1.0, lat + 1.0]], size=16.0), "points")
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE), ("", -1))
+        self.globe.set_object_points("points", numpy.array([lon + 1.0, lon]),
+                                     numpy.array([lat + 1.0, lat]), numpy.array([0.0, 1000.0]))
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE), ("points", 1))
+        for refused in (lambda: self.globe.set_object_points("nobody", [lon], [lat]),
+                        lambda: self.globe.set_object_points("sphere", [lon], [lat]),
+                        lambda: self.globe.set_object_points("points", [lon, lon], [lat]),
+                        lambda: self.globe.set_object_points("points", [lon], [91.0])):
+            with self.assertRaises(ValueError):
+                refused()
+
     def test_measures(self):
         impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
         import numpy

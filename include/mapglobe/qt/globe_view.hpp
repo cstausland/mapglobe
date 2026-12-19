@@ -283,6 +283,23 @@ public:
     /// Many at once, froms[i] to tos[i] for object_ids[i]; none changes if one is refused.
     void set_object_ranges(std::span<const std::string> object_ids, std::span<const double> froms,
                            std::span<const double> tos);
+    /// Move a shape or a mesh wholly in the air as a whole, without building it again
+    /// (GlobeScene::set_object_transform); nothing: back where its points are. Throws
+    /// std::invalid_argument as it does.
+    void set_object_transform(const std::string& object_id,
+                              const std::optional<globe_objects::Transform>& transform);
+    /// Many at once, transforms[i] for object_ids[i]; none moves if one is refused.
+    void set_object_transforms(std::span<const std::string> object_ids,
+                               std::span<const globe_objects::Transform> transforms);
+    /// Add or replace an object of straight segments, a colour each (or one for all)
+    /// (GlobeScene::set_segments). Throws std::invalid_argument as it does.
+    void set_segments(const std::string& object_id, std::span<const globe_objects::GeoPoint> starts,
+                      std::span<const globe_objects::GeoPoint> ends,
+                      std::span<const std::string> colours, double width = 2.0);
+    /// A point set's points given anew (GlobeScene::set_object_points). Throws
+    /// std::invalid_argument as it does.
+    void set_object_points(const std::string& object_id, std::span<const double> lons,
+                           std::span<const double> lats, std::span<const double> alts = {});
     std::vector<std::string> object_ids() const;
     /// The object under a point (logical pixels), as last drawn: (id, point number or -1).
     std::pair<std::string, long long> object_at(double x, double y) const;

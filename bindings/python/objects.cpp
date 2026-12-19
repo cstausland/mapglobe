@@ -213,7 +213,10 @@ void bind_objects(py::module_& m) {
         "above 0 (metres) makes open paths a corridor: a band that wide, its corners \"round\", "
         "\"mitre\" or \"bevel\". measures (open lines only): a value at each point of the "
         "rings in order, rising along each ring (a time, a distance); only the part whose "
-        "measures lie in shown (start, end) is drawn, cut between points too.")
+        "measures lie in shown (start, end) is drawn, cut between points too. line_colours "
+        "(open lines only): a colour for each ring's line. transform (rotation, translation): "
+        "a shape in the air moved as a whole, its points p drawn at rotation @ p + "
+        "translation (ECEF).")
         .def(py::init([](const py::object& rings, bool closed, const std::string& interpolation,
                          const std::string& colour, double width, double dash, double gap,
                          const std::string& fill_colour, bool extrude,
@@ -221,7 +224,8 @@ void bind_objects(py::module_& m) {
                          bool vertical_edges, double dash2, double gap2,
                          const std::string& altitude_mode, const std::string& top_altitude_mode,
                          double corridor_width, const std::string& corners,
-                         const std::optional<Doubles>& measures, const py::object& shown) {
+                         const std::optional<Doubles>& measures, const py::object& shown,
+                         const py::object& line_colours, const py::object& transform) {
                  go::ShapeItem item;
                  item.rings = rings_of(rings);
                  item.closed = closed;
@@ -247,6 +251,10 @@ void bind_objects(py::module_& m) {
                  if (!shown.is_none()) {
                      item.shown = numbers_of<2>(shown, "shown");
                  }
+                 if (!line_colours.is_none()) {
+                     item.line_colours = strings_of(line_colours);
+                 }
+                 item.transform = transform_of(transform);
                  go::validate(item);
                  return item;
              }),
@@ -257,7 +265,8 @@ void bind_objects(py::module_& m) {
              py::arg("vertical_edges") = false, py::arg("dash2") = 0.0, py::arg("gap2") = 0.0,
              py::arg("altitude_mode") = "auto", py::arg("top_altitude_mode") = "",
              py::arg("corridor_width") = 0.0, py::arg("corners") = "round",
-             py::arg("measures") = py::none(), py::arg("shown") = py::none())
+             py::arg("measures") = py::none(), py::arg("shown") = py::none(),
+             py::arg("line_colours") = py::none(), py::arg("transform") = py::none())
         .def_readwrite("closed", &go::ShapeItem::closed)
         .def_readwrite("interpolation", &go::ShapeItem::interpolation)
         .def_readwrite("colour", &go::ShapeItem::colour)
@@ -280,12 +289,20 @@ void bind_objects(py::module_& m) {
             [](go::ShapeItem& i, const py::object& shown) {
                 i.shown = numbers_of<2>(shown, "shown");
             },
-            "The measures drawn: (start, end). map_outline gives the part they draw.");
+            "The measures drawn: (start, end). map_outline gives the part they draw.")
+        .def_readwrite("line_colours", &go::ShapeItem::line_colours)
+        .def_property(
+            "transform", [](const go::ShapeItem& i) { return transform_tuple(i.transform); },
+            [](go::ShapeItem& i, const py::object& t) { i.transform = transform_of(t); },
+            "(rotation, translation), or None.");
 
     py::class_<go::MeshItem>(m, "MeshItem",
-                             "Triangles between points, in one colour or one per point.")
+                             "Triangles between points, in one colour or one per point. "
+                             "transform (rotation, translation): a mesh in the air moved as a "
+                             "whole, its points p drawn at rotation @ p + translation (ECEF).")
         .def(py::init([](const py::object& points, const py::object& triangles,
-                         const py::object& colours, bool lit, const std::string& altitude_mode) {
+                         const py::object& colours, bool lit, const std::string& altitude_mode,
+                         const py::object& transform) {
                  go::MeshItem item;
                  item.points = points_of(points);
                  for (py::handle t : triangles) {
@@ -304,13 +321,19 @@ void bind_objects(py::module_& m) {
                  }
                  item.lit = lit;
                  item.altitude_mode = altitude_mode;
+                 item.transform = transform_of(transform);
                  go::validate(item);
                  return item;
              }),
              py::arg("points"), py::arg("triangles"), py::arg("colours") = "#808080",
-             py::arg("lit") = true, py::arg("altitude_mode") = "auto")
+             py::arg("lit") = true, py::arg("altitude_mode") = "auto",
+             py::arg("transform") = py::none())
         .def_readwrite("lit", &go::MeshItem::lit)
-        .def_readwrite("altitude_mode", &go::MeshItem::altitude_mode);
+        .def_readwrite("altitude_mode", &go::MeshItem::altitude_mode)
+        .def_property(
+            "transform", [](const go::MeshItem& i) { return transform_tuple(i.transform); },
+            [](go::MeshItem& i, const py::object& t) { i.transform = transform_of(t); },
+            "(rotation, translation), or None.");
 
     py::class_<go::SphereItem>(
         m, "SphereItem",
