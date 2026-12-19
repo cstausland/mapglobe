@@ -300,6 +300,9 @@ public:
     /// std::invalid_argument as it does.
     void set_object_points(const std::string& object_id, std::span<const double> lons,
                            std::span<const double> lats, std::span<const double> alts = {});
+    /// A grid's values given anew (GlobeScene::set_grid_values). Throws
+    /// std::invalid_argument as it does.
+    void set_grid_values(const std::string& object_id, std::span<const float> levels);
     std::vector<std::string> object_ids() const;
     /// The object under a point (logical pixels), as last drawn: (id, point number or -1).
     std::pair<std::string, long long> object_at(double x, double y) const;

@@ -385,6 +385,14 @@ class GlobeCalls:
         match, or values that are not numbers."""
         self.globe.set_object_points(object_id, lons, lats, alts)
 
+    def set_grid_values(self, object_id, levels):
+        """Give a GridItem's levels anew (rows x cols: a 2D array or a list of rows; NaN or
+        None: no level), the rest of the item as it was: only the levels are replaced, so it
+        is much cheaper than adding the grid again (coverage that changes with time).
+        ValueError for an unknown id, another kind of object, or levels that are not rows x
+        cols."""
+        self.globe.set_grid_values(object_id, levels)
+
     def object_ids(self):
         return self.globe.object_ids()
 

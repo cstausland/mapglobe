@@ -765,6 +765,7 @@ class CppWidgetTest(WidgetChecks, unittest.TestCase):
 
     def test_images_and_grids(self):
         impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
+        import numpy
         with tempfile.TemporaryDirectory() as folder:
             picture = QImage(64, 64, QImage.Format.Format_ARGB32)
             picture.fill(QColor(0, 255, 0))
@@ -793,6 +794,24 @@ class CppWidgetTest(WidgetChecks, unittest.TestCase):
         self.assertEqual(image.pixelColor(image.width() // 2, image.height() // 2).name(),
                          "#ffff00")
         self.assertEqual(self.globe.object_at(*CENTRE), ("grid", 4))
+        # Its values given anew: the middle without a level, then low
+        self.globe.set_grid_values("grid", [[0.1, 0.1, 0.1], [0.1, None, 0.9], [0.1, 0.1, 0.1]])
+        self.settle()
+        self.assertEqual(self.globe.object_at(*CENTRE), ("", -1))
+        self.globe.set_grid_values("grid", numpy.full((3, 3), 0.1, dtype=numpy.float64))
+        image = self.settle()
+        self.assertEqual(image.pixelColor(image.width() // 2, image.height() // 2).name(),
+                         "#0000ff")
+        self.assertEqual(self.globe.object_at(*CENTRE), ("grid", 4))
+        self.globe.add_object(impl.SphereItem(lon + 3.0, lat, 1000.0), "sphere")
+        for refused in (lambda: self.globe.set_grid_values("nobody", [[0.5]]),
+                        lambda: self.globe.set_grid_values("sphere", [[0.5]]),
+                        lambda: self.globe.set_grid_values("grid", [[0.5] * 3] * 2),
+                        lambda: self.globe.set_grid_values("grid", [0.5] * 9)):
+            with self.assertRaises(ValueError):
+                refused()
+        self.globe.remove_object_id("sphere")
+        self.globe.remove_object_id("grid")
         with self.assertRaises(ValueError):
             impl.GridItem(frame, [0.1, 0.2, 0.3], ["#0000ff"])        # not rows x cols
         with self.assertRaises(ValueError):
@@ -894,6 +913,43 @@ class CppWidgetTest(WidgetChecks, unittest.TestCase):
             impl.ModelItem("box.glb", lon, lat, nodes={"box": {"yaw": 1.0}})
         with self.assertRaises(ValueError):
             impl.ModelItem("box.glb", lon, lat, scale=0.0)
+
+    def test_sphere_with_an_image(self):
+        """A sphere with an image seen from above: its top half (red) at the top, its bottom
+        half (blue) when it is turned over."""
+        impl, lon, lat = cpp_impl, VIEW["lon"], VIEW["lat"]
+        with tempfile.TemporaryDirectory() as folder:
+            picture = QImage(64, 32, QImage.Format.Format_ARGB32)
+            picture.fill(QColor(255, 0, 0))
+            for y in range(16, 32):
+                for x in range(64):
+                    picture.setPixelColor(x, y, QColor(0, 0, 255))
+            path = os.path.join(folder, "body.png")
+            self.assertTrue(picture.save(path))
+            item = impl.SphereItem(lon, lat, 100000.0, radius=50000.0, colour="", lit=False,
+                                   image=path)
+            self.assertEqual(item.image, path)
+            self.globe.add_object(item, "body")
+            image = self.settle()
+            self.assertFalse(is_loading(self.globe))
+            centre = image.pixelColor(image.width() // 2, image.height() // 2)
+            self.assertGreater(centre.red(), 200)
+            self.assertLess(centre.blue(), 60)
+            self.assertEqual(self.globe.object_at(*CENTRE), ("body", -1))
+            self.globe.set_object_pose("body", lon, lat, 100000.0, pitch=180.0)
+            image = self.settle()
+            centre = image.pixelColor(image.width() // 2, image.height() // 2)
+            self.assertGreater(centre.blue(), 200)
+            self.assertLess(centre.red(), 60)
+            # Without its file: white, nothing left loading
+            self.globe.add_object(impl.SphereItem(lon, lat, 100000.0, radius=50000.0, colour="",
+                                                  lit=False,
+                                                  image=os.path.join(folder, "missing.png")),
+                                  "body")
+            image = self.settle()
+            self.assertFalse(is_loading(self.globe))
+            self.assertEqual(image.pixelColor(image.width() // 2, image.height() // 2).name(),
+                             "#ffffff")
 
     # Terrain and vertical exaggeration. A package of heights made here (a plateau 5000 m
     # high), so that nothing is downloaded.

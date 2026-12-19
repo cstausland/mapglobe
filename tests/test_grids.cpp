@@ -1,8 +1,8 @@
 // GlobeGrids: the frames, their
 // bounds, a grid's texture (levels, colour table, raster), the colours and the smooth blend
 // as the 2D map takes them, the mesh in the air, the surface's draws of a grid on the
-// ground, the grid items' parts, and the scene: its texture, its draws, picking a cell, and
-// the memory given back.
+// ground, the grid items' parts, and the scene: its texture, its draws, picking a cell, the
+// memory given back, and a grid's values given anew.
 
 #include <mapglobe/core/globe_device.hpp>
 #include <mapglobe/core/globe_grids.hpp>
@@ -15,7 +15,9 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -79,6 +81,19 @@ std::vector<Drawn> grid_draws(const gd::Frame& frame) {
         }
     }
     return out;
+}
+
+std::string error_of(const std::function<void()>& f) {
+    try {
+        f();
+    } catch (const std::invalid_argument& e) {
+        return e.what();
+    }
+    return "";
+}
+
+double seconds_since(std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 
 go::GridItem lonlat_item(int rows, int cols, std::vector<float> levels, double alt = 0.0) {
@@ -602,4 +617,181 @@ TEST_CASE("grids: the scene makes the texture, draws it and picks cells") {
         REQUIRE(part != nullptr);
         CHECK(static_cast<const gg::GridPart*>(part)->texture == 0);
     }
+}
+
+TEST_CASE("grids: values given anew") {
+    gd::Host host;
+    gs::GlobeScene scene(host);
+    scene.resize(800, 600, 1.0);
+    gd::RecordingDevice device;
+    gs::ViewState view;
+    view.lon = 10.5;
+    view.lat = 60.3;
+    view.height = 300000.0;
+    view.heading = 0.0;
+    view.tilt = 0.0;
+    scene.apply_view_state(view);
+    go::GridItem ground = lonlat_item(4, 2, {0.1f, 0.2f, NONE, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f});
+    scene.add_object(ground, "ground");
+    // A radar 5.56 km south of the middle, 5 km up: the middle in ray 0, gate 5
+    go::GridItem air;
+    air.frame = gg::PolarFrame{10.5, 60.25, 500.0, 1000.0, 0.0, 1.0};
+    air.rows = 360;
+    air.cols = 10;
+    air.levels.assign(3600, 0.5f);
+    air.colours = {"#ffff00"};
+    air.alt = 5000.0;
+    scene.add_object(air, "air");
+    scene.render(device);
+    const auto part_of = [&](const std::string& id) {
+        const auto* set = scene.images.find(gc::SetId{id, "grid", true});
+        REQUIRE(set != nullptr);
+        return static_cast<const gg::GridPart*>(set);
+    };
+    const gg::GridPart* air_part = part_of("air");
+    const gg::GridPart* ground_part = part_of("ground");
+    const int air_texture = air_part->texture;
+    const int ground_texture = ground_part->texture;
+    const int air_vertices = air_part->vertex_buffer;
+    REQUIRE(air_texture != 0);
+    REQUIRE(ground_texture != 0);
+    REQUIRE(air_vertices != 0);
+    CHECK(scene.object_at(400.0, 300.0) == std::pair<std::string, long long>{"air", 5});
+    const std::size_t textures = device.textures.size();
+
+    SUBCASE("in the air: the same part and texture, its levels replaced") {
+        std::vector<float> levels(3600, 0.25f);
+        levels[5] = NONE;
+        scene.set_grid_values("air", levels);
+        CHECK(part_of("air") == air_part); // not built again
+        CHECK(air_part->changed_rows == 2);
+        const std::size_t updates = device.updates.size();
+        scene.render(device);
+        REQUIRE(device.updates.size() == updates + 1);
+        // 3600 levels: the first two rows of 2048 texels; the colour table is left
+        CHECK(device.updates.back() == std::tuple{air_texture, 0, 0, gg::TEXTURE_WIDTH, 2});
+        CHECK(air_part->texture == air_texture);
+        CHECK(air_part->vertex_buffer == air_vertices);
+        CHECK(air_part->changed_rows == 0);
+        CHECK(device.textures.size() == textures);
+        CHECK_FALSE(air_part->made.level(5));
+        CHECK(*air_part->made.level(6) == 0.25f);
+        CHECK(air_part->levels[6] == 0.25f);
+        // Through the cell without a level now
+        CHECK(scene.object_at(400.0, 300.0) == std::pair<std::string, long long>{"ground", 5});
+        scene.render(device);
+        CHECK(device.updates.size() == updates + 1); // given once
+        // Its item took them: made again (here by a new exaggeration), it keeps them
+        const auto& item = std::get<go::GridItem>(scene.objects.at("air").item);
+        CHECK(std::isnan(item.levels[5]));
+        CHECK(item.levels[6] == 0.25f);
+        scene.set_vertical_exaggeration(2.0);
+        scene.render(device);
+        CHECK_FALSE(part_of("air")->made.level(5));
+        CHECK(*part_of("air")->made.level(6) == 0.25f);
+    }
+    SUBCASE("on the ground: the tiles draw the same texture with the new levels") {
+        scene.set_grid_values("ground",
+                              std::vector<float>{0.1f, NONE, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 2.0f});
+        const gd::Frame frame = scene.render(device);
+        CHECK(device.updates.back() == std::tuple{ground_texture, 0, 0, gg::TEXTURE_WIDTH, 1});
+        CHECK(ground_part->texture == ground_texture);
+        CHECK(*ground_part->made.level(2) == 0.3f);
+        CHECK_FALSE(ground_part->made.level(1));
+        CHECK(*ground_part->made.level(7) == 2.0f);
+        int drawn = 0;
+        for (const Drawn& d : grid_draws(frame)) {
+            drawn += d.draw.texture == ground_texture ? 1 : 0;
+        }
+        CHECK(drawn >= 1);
+        const double lon[2] = {10.5, 10.0};
+        const double lat[2] = {60.875, 60.625}; // cells 1 (none now) and 2 (a level now)
+        const auto at = scene.screen_points(lon, lat);
+        REQUIRE(at.seen.at(0));
+        REQUIRE(at.seen.at(1));
+        CHECK(scene.object_at(at.x[0], at.y[0]).first.empty());
+        CHECK(scene.object_at(at.x[1], at.y[1]) == std::pair<std::string, long long>{"ground", 2});
+    }
+    SUBCASE("after the GPU was lost: made with the new levels") {
+        scene.set_grid_values("ground", std::vector<float>(8, 0.9f));
+        scene.gpu_lost();
+        const std::size_t updates = device.updates.size();
+        scene.render(device);
+        CHECK(device.updates.size() == updates); // made whole, not updated
+        CHECK(ground_part->texture != 0);
+        CHECK(ground_part->changed_rows == 0);
+        CHECK(*ground_part->made.level(2) == 0.9f);
+    }
+    SUBCASE("refused: nothing changes") {
+        go::SphereItem sphere;
+        sphere.lon = 10.5;
+        sphere.lat = 60.3;
+        scene.add_object(sphere, "sphere");
+        const std::vector<float> eight(8, 0.3f);
+        CHECK(error_of([&] { scene.set_grid_values("x", eight); }) == "there is no object x");
+        CHECK(error_of([&] { scene.set_grid_values("sphere", eight); }) ==
+              "only a grid takes values");
+        CHECK(error_of([&] { scene.set_grid_values("ground", std::span(eight).first(7)); }) ==
+              "a grid needs rows x cols levels");
+        CHECK(ground_part->changed_rows == 0);
+        CHECK(*ground_part->made.level(0) == 0.1f);
+        CHECK(std::get<go::GridItem>(scene.objects.at("ground").item).levels[0] == 0.1f);
+    }
+    SUBCASE("larger than the device allows: kept, not given to it") {
+        device.caps.max_texture_size = 4;
+        go::GridItem other = ground;
+        other.frame = gg::LonLatFrame{11.0, 60.875, 0.5, -0.25};
+        scene.add_object(other, "other");
+        scene.render(device);
+        const std::size_t updates = device.updates.size();
+        scene.set_grid_values("other", std::vector<float>(8, 0.6f));
+        scene.render(device);
+        CHECK(device.updates.size() == updates);
+        CHECK(part_of("other")->texture == 0);
+        CHECK(*part_of("other")->made.level(3) == 0.6f);
+    }
+}
+
+TEST_CASE("grids: values given anew to a million cells, timed") {
+    gd::Host host;
+    gs::GlobeScene scene(host);
+    scene.resize(800, 600, 1.0);
+    gd::RecordingDevice device;
+    gs::ViewState view;
+    view.lon = 10.0;
+    view.lat = 60.0;
+    view.height = 2000000.0;
+    scene.apply_view_state(view);
+    constexpr int ROWS = 500;
+    constexpr int COLS = 2000;
+    go::GridItem grid;
+    grid.frame = gg::LonLatFrame{0.0, 65.0, 0.01, -0.02};
+    grid.rows = ROWS;
+    grid.cols = COLS;
+    grid.levels.assign(static_cast<std::size_t>(ROWS) * COLS, 0.5f);
+    grid.colours = {"#ff0000", "#00ff00", "#0000ff"};
+    auto start = std::chrono::steady_clock::now();
+    scene.add_object(grid, "coverage");
+    scene.render(device);
+    const double added = seconds_since(start);
+    std::vector<float> levels(grid.levels.size());
+    double given = 0.0;
+    for (int tick = 0; tick < 5; ++tick) {
+        for (std::size_t k = 0; k < levels.size(); ++k) {
+            levels[k] = static_cast<float>((k + static_cast<std::size_t>(tick) * 7) % 100) / 100.0f;
+        }
+        start = std::chrono::steady_clock::now();
+        scene.set_grid_values("coverage", levels);
+        scene.render(device);
+        given += seconds_since(start) / 5.0;
+    }
+    const auto* part =
+        static_cast<const gg::GridPart*>(scene.images.find(gc::SetId{"coverage", "grid", true}));
+    REQUIRE(part != nullptr);
+    CHECK(*part->made.level(123457) == levels[123457]);
+    CHECK(device.updates.back() ==
+          std::tuple{part->texture, 0, 0, gg::TEXTURE_WIDTH, (ROWS * COLS + 2047) / 2048});
+    MESSAGE("a grid of a million cells: added and drawn in "
+            << added * 1000.0 << " ms, its values given anew " << given * 1000.0 << " ms");
+    CHECK(given < added);
 }

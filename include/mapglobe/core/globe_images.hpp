@@ -115,6 +115,8 @@ public:
 
     std::string path; // an image's file, whose texture it is drawn with; else empty
     int texture = 0;  // else its own texture (ImageSets::upload makes it from own_pixels)
+    int changed_rows = 0; // its own pixels' first rows changed since its texture was made
+                          // (ImageSets::upload gives them to the device)
     double opacity = 1.0;
     std::vector<Vec3> grid;      // ECEF of its mesh's points (0 for none)
     Vec3 centre;                 // at an altitude: the vertices are relative to it
@@ -199,7 +201,8 @@ public:
 
     // a frame
     /// Make the textures of the files decoded (fitted to the device's largest), and the
-    /// parts' own (not one larger than the device allows: it is not drawn).
+    /// parts' own (not one larger than the device allows: it is not drawn); the rows of the
+    /// parts' own that changed (changed_rows) given to their textures.
     void upload(globe_device::RenderDevice& device);
     /// The shown parts on the ground that have their texture, in z order, for the surface.
     std::vector<globe_tiles::GroundImage> ground_images() const;

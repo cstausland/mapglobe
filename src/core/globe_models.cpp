@@ -1,16 +1,17 @@
-#include <mapglobe/core/globe_models.hpp>
-
 #include <mapglobe/core/globe_depth.hpp>
 #include <mapglobe/core/globe_meshes.hpp>
-
-#include <cgltf.h>
+#include <mapglobe/core/globe_models.hpp>
 
 #include <algorithm>
+#include <cgltf.h>
 #include <cmath>
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <locale>
+#include <numbers>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 
 namespace mapglobe::globe_models {
@@ -496,6 +497,19 @@ void fail(ModelFile& entry, const std::string& why) {
     entry.buffers.clear();
 }
 
+/// A file's model has come: its images are to be decoded.
+void take_asset(ModelFile& entry, std::shared_ptr<const ModelAsset> asset) {
+    entry.asset = std::move(asset);
+    entry.images.assign(entry.asset->images.size(), ModelFile::Image());
+    for (std::size_t i = 0; i < entry.images.size(); ++i) {
+        const ModelImage& image = entry.asset->images[i];
+        if (image.bytes.empty() && image.path.empty()) {
+            entry.images[i].state = IMAGE_FAILED; // on the network: not read
+        }
+    }
+    entry.state = FILE_IMAGES;
+}
+
 } // namespace
 
 // ----------------------------------------------------------------- the file
@@ -702,6 +716,99 @@ std::array<Vec3, 2> model_bounds(const ModelAsset& asset, std::span<const Mat4> 
     return {low, high};
 }
 
+ModelAsset sphere_model(const std::array<double, 3>& radii, const std::string& image, bool lit) {
+    constexpr double PI = std::numbers::pi;
+    // glTF's axes: +X left (radii[0], the right's), +Y up (radii[2]), +Z front (radii[1])
+    const double a[3] = {radii[0], radii[2], radii[1]};
+    ModelPrimitive p;
+    const int columns = SPHERE_COLUMNS;
+    const int rows = SPHERE_ROWS;
+    const std::size_t count = static_cast<std::size_t>(columns + 1) * (rows + 1);
+    p.vertices.resize(count * gd::MODEL_VERTEX_BYTES);
+    p.positions.resize(count);
+    p.low = {-a[0], -a[1], -a[2]};
+    p.high = {a[0], a[1], a[2]};
+    std::size_t v = 0;
+    for (int j = 0; j <= rows; ++j) {
+        const double t = static_cast<double>(j) / rows;
+        const double lat = PI / 2.0 - PI * t;
+        for (int i = 0; i <= columns; ++i) {
+            // At a pole, each column's point takes the middle of its quad's longitudes
+            const bool pole = j == 0 || j == rows;
+            const double s = (i + (pole && i < columns ? 0.5 : 0.0)) / columns;
+            const double lon = -PI + 2.0 * PI * s;
+            const double unit[3] = {std::cos(lat) * std::sin(lon), std::sin(lat),
+                                    std::cos(lat) * std::cos(lon)};
+            float f[8];
+            double normal[3];
+            double length = 0.0;
+            for (int k = 0; k < 3; ++k) {
+                const double q = a[k] * unit[k];
+                f[k] = static_cast<float>(q);
+                normal[k] = q / (a[k] * a[k]);
+                length += normal[k] * normal[k];
+            }
+            length = std::sqrt(length);
+            for (int k = 0; k < 3; ++k) {
+                f[3 + k] = static_cast<float>(normal[k] / length);
+            }
+            f[6] = static_cast<float>(s);
+            f[7] = static_cast<float>(t);
+            const std::uint8_t white[4] = {255, 255, 255, 255};
+            std::uint8_t* at = p.vertices.data() + v * gd::MODEL_VERTEX_BYTES;
+            std::memcpy(at, f, sizeof f);
+            std::memcpy(at + sizeof f, white, sizeof white);
+            p.positions[v] = {f[0], f[1], f[2]};
+            ++v;
+        }
+    }
+    // Anticlockwise seen from outside; the quads at the poles are triangles, with the pole's
+    // point of their column
+    const auto index = [](int i, int j) {
+        return static_cast<std::uint32_t>(j * (SPHERE_COLUMNS + 1) + i);
+    };
+    for (int j = 0; j < rows; ++j) {
+        for (int i = 0; i < columns; ++i) {
+            if (j == 0) {
+                p.indices.insert(p.indices.end(), {index(i, 0), index(i, 1), index(i + 1, 1)});
+            } else if (j == rows - 1) {
+                p.indices.insert(p.indices.end(), {index(i, j), index(i, rows), index(i + 1, j)});
+            } else {
+                p.indices.insert(p.indices.end(),
+                                 {index(i, j), index(i + 1, j + 1), index(i + 1, j), index(i, j),
+                                  index(i, j + 1), index(i + 1, j + 1)});
+            }
+        }
+    }
+    ModelAsset out;
+    ModelNode node;
+    node.name = "sphere";
+    node.primitives = {0};
+    out.nodes = {node};
+    out.triangle_count = p.indices.size() / 3;
+    out.primitives.push_back(std::move(p));
+    ModelMaterial material;
+    material.texture = 0;
+    material.wrap = {WRAP_REPEAT, WRAP_CLAMP};
+    material.unlit = !lit;
+    out.materials = {material, ModelMaterial()};
+    ModelImage picture;
+    picture.path = image;
+    out.images = {picture};
+    return out;
+}
+
+std::string sphere_model_key(const std::array<double, 3>& radii, const std::string& image,
+                             bool lit) {
+    std::ostringstream key;
+    key.imbue(std::locale::classic());
+    key.precision(17);
+    key << "sphere\n"
+        << radii[0] << ' ' << radii[1] << ' ' << radii[2] << (lit ? "" : " unlit") << '\n'
+        << image;
+    return key.str();
+}
+
 Mat3 model_axes(const globe_volumes::Frame& frame, double scale) {
     const Vec3 columns[3] = {-frame.right * scale, frame.up * scale, frame.front * scale};
     Mat3 out;
@@ -830,13 +937,16 @@ void ModelPart::resize(double size) {
 // ----------------------------------------------------------------- the sets
 
 void ModelSets::add(std::shared_ptr<gc::ChunkedSet> chunk_set) {
-    const std::string& path = static_cast<const ModelPart&>(*chunk_set).path;
-    std::shared_ptr<ModelFile>& entry = files[path];
+    const auto& part = static_cast<const ModelPart&>(*chunk_set);
+    std::shared_ptr<ModelFile>& entry = files[part.path];
     if (!entry) {
         entry = std::make_shared<ModelFile>();
-        entry->path = path;
+        entry->path = part.path;
     } else if (entry->state == FILE_FAILED) {
         entry->state = FILE_NEW;
+    }
+    if (part.made && entry->state == FILE_NEW) {
+        take_asset(*entry, part.made); // made here: only its images are read
     }
     ChunkedSets::add(std::move(chunk_set));
 }
@@ -884,23 +994,6 @@ void ModelAssets::done(const std::string& path, long long reading,
         waiter(asset, error);
     }
 }
-
-namespace {
-
-/// A file's model has come: its images are to be decoded.
-void take_asset(ModelFile& entry, std::shared_ptr<const ModelAsset> asset) {
-    entry.asset = std::move(asset);
-    entry.images.assign(entry.asset->images.size(), ModelFile::Image());
-    for (std::size_t i = 0; i < entry.images.size(); ++i) {
-        const ModelImage& image = entry.asset->images[i];
-        if (image.bytes.empty() && image.path.empty()) {
-            entry.images[i].state = IMAGE_FAILED; // on the network: not read
-        }
-    }
-    entry.state = FILE_IMAGES;
-}
-
-} // namespace
 
 void ModelSets::start_build(const std::shared_ptr<ModelFile>& entry, gd::Host& host) {
     struct Job {

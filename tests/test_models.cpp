@@ -2,7 +2,8 @@
 // .gltf with its buffer in a data URI or beside it, quantized attributes, strips and fans,
 // flat normals, the materials), what is refused, nodes moved, a copy placed and sized, and
 // the scene: the file read once for its copies, its image decoded, its draws, picking a
-// node, the shadows, the minimum pixel size, and the memory given back.
+// node, the shadows, the minimum pixel size, and the memory given back; a sphere with an
+// image, a model made here.
 
 #include "../tools/gltf_writer.hpp"
 
@@ -970,5 +971,197 @@ TEST_CASE("models: the scene reads a file once, decodes its image, and draws its
         host.run();
         CHECK(scene.models.file("models/vehicle.gltf")->state == gmod::FILE_FAILED);
         CHECK(contains(scene.models.file("models/vehicle.gltf")->error, "vehicle data.bin"));
+    }
+}
+
+TEST_CASE("models: a sphere with an image, a model made here") {
+    const std::array<double, 3> radii = {3.0, 4.0, 5.0}; // right, front, up
+    const gmod::ModelAsset asset = gmod::sphere_model(radii, "moon.png", true);
+    REQUIRE(asset.nodes.size() == 1);
+    CHECK(asset.nodes[0].index == -1);
+    CHECK(asset.nodes[0].primitives == std::vector<int>{0});
+    REQUIRE(asset.primitives.size() == 1);
+    const gmod::ModelPrimitive& p = asset.primitives[0];
+    const int columns = gmod::SPHERE_COLUMNS;
+    const int rows = gmod::SPHERE_ROWS;
+    CHECK(p.positions.size() == static_cast<std::size_t>((columns + 1) * (rows + 1)));
+    CHECK(p.indices.size() ==
+          static_cast<std::size_t>(3 * (2 * columns * (rows - 2) + 2 * columns)));
+    CHECK(asset.triangle_count == p.indices.size() / 3);
+    CHECK(p.low == std::array<double, 3>{-3.0, -5.0, -4.0}); // glTF's x left, y up, z front
+    CHECK(p.high == std::array<double, 3>{3.0, 5.0, 4.0});
+    REQUIRE(asset.materials.size() == 2);
+    CHECK(asset.materials[0].texture == 0);
+    CHECK(asset.materials[0].wrap == std::array<int, 2>{gmod::WRAP_REPEAT, gmod::WRAP_CLAMP});
+    CHECK(asset.materials[0].alpha_mode == gmod::ALPHA_OPAQUE);
+    CHECK_FALSE(asset.materials[0].double_sided);
+    CHECK_FALSE(asset.materials[0].unlit);
+    CHECK(gmod::sphere_model(radii, "sun.png", false).materials[0].unlit);
+    REQUIRE(asset.images.size() == 1);
+    CHECK(asset.images[0].path == "moon.png");
+    CHECK(asset.images[0].bytes.empty());
+    // Every point on the ellipsoid, its normal the ellipsoid's, outwards
+    for (std::size_t v = 0; v < p.positions.size(); ++v) {
+        const std::array<float, 8> f = vertex(p, v);
+        const double x = f[0] / 3.0;
+        const double y = f[1] / 5.0;
+        const double z = f[2] / 4.0;
+        CHECK(x * x + y * y + z * z == Approx(1.0).epsilon(1e-6));
+        const Vec3 n{f[3], f[4], f[5]};
+        CHECK(mapglobe::norm(n) == Approx(1.0).epsilon(1e-6));
+        const Vec3 along{f[0] / 9.0, f[1] / 25.0, f[2] / 16.0};
+        check_near(n, along * (1.0 / mapglobe::norm(along)), 1e-5);
+        CHECK(p.vertices[v * gd::MODEL_VERTEX_BYTES + 35] == 255);
+    }
+    // The image's middle at its front, 90 east at its left (+X), its top at the top
+    const auto point_at = [&](int i, int j) {
+        const std::array<float, 8> f =
+            vertex(p, static_cast<std::size_t>(j) * (columns + 1) + static_cast<std::size_t>(i));
+        return std::array<double, 5>{f[0], f[1], f[2], f[6], f[7]};
+    };
+    const auto middle = point_at(columns / 2, rows / 2);
+    CHECK(middle[0] == Approx(0.0).epsilon(1e-6));
+    CHECK(middle[1] == Approx(0.0).epsilon(1e-6));
+    CHECK(middle[2] == Approx(4.0));
+    CHECK(middle[3] == Approx(0.5));
+    CHECK(middle[4] == Approx(0.5));
+    const auto east = point_at(3 * columns / 4, rows / 2);
+    CHECK(east[0] == Approx(3.0));
+    CHECK(east[3] == Approx(0.75));
+    const auto top = point_at(5, 0);
+    CHECK(top[1] == Approx(5.0));
+    CHECK(top[3] == Approx(5.5 / columns)); // a pole's point: the middle of its column
+    CHECK(top[4] == 0.0);
+    CHECK(point_at(0, 3)[3] == 0.0);
+    CHECK(point_at(columns, 3)[3] == 1.0); // the seam: two points
+    // Anticlockwise seen from outside, none of them flat
+    int outwards = 0;
+    for (std::size_t k = 0; k < p.indices.size(); k += 3) {
+        const auto corner = [&](std::size_t c) {
+            const auto& q = p.positions[p.indices[k + c]];
+            return Vec3{q[0], q[1], q[2]};
+        };
+        const Vec3 face = mapglobe::cross(corner(1) - corner(0), corner(2) - corner(0));
+        const Vec3 centre = (corner(0) + corner(1) + corner(2)) * (1.0 / 3.0);
+        outwards += mapglobe::dot(face, centre) > 0.0 ? 1 : 0;
+    }
+    CHECK(outwards == static_cast<int>(p.indices.size() / 3));
+    // Named by its image, radii and light
+    const std::string key = gmod::sphere_model_key(radii, "moon.png", true);
+    CHECK(key == gmod::sphere_model_key(radii, "moon.png", true));
+    CHECK(key != gmod::sphere_model_key(radii, "moon.png", false));
+    CHECK(key != gmod::sphere_model_key({3.0, 4.0, 5.5}, "moon.png", true));
+    CHECK(key != gmod::sphere_model_key(radii, "sun.png", true));
+    CHECK(key != "moon.png");
+
+    // The scene: a sphere of 100 km 1000 km over the middle of the view
+    ModelHost host;
+    gs::GlobeScene scene(host);
+    scene.resize(800, 600, 1.0);
+    scene.set_layers({});
+    gd::RecordingDevice device;
+    gs::ViewState view;
+    view.lon = 10.0;
+    view.lat = 60.0;
+    view.height = 3000000.0;
+    view.heading = 0.0;
+    view.tilt = 0.0;
+    scene.apply_view_state(view);
+    go::SphereItem moon;
+    moon.lon = 10.0;
+    moon.lat = 60.0;
+    moon.alt = 1000000.0;
+    moon.radius = 100000.0;
+    moon.pitch = -90.0; // its front (longitude 0) down
+    moon.image = "moon.png";
+    moon.colour = "";
+    scene.add_object(moon, "moon");
+    go::SphereItem twin = moon;
+    twin.lon = 11.0;
+    scene.add_object(twin, "twin");
+    scene.render(device);
+    CHECK(host.file_reads.empty());        // made, not read
+    REQUIRE(host.image_reads.size() == 1); // its image read once for both
+    CHECK(host.image_reads[0].first == "moon.png");
+    const std::string moon_key = gmod::sphere_model_key({1e5, 1e5, 1e5}, "moon.png", true);
+    const gmod::ModelFile* file = scene.models.file(moon_key);
+    REQUIRE(file != nullptr);
+    CHECK(file->state == gmod::FILE_IMAGES);
+    CHECK(scene.is_loading());
+    CHECK(scene.meshes.sets.empty()); // no fill
+    scene.image_ready(host.image_reads[0].second, 8, 4, std::vector<std::uint8_t>(8 * 4 * 4, 180));
+    const gd::Frame frame = scene.render(device);
+    CHECK(file->state == gmod::FILE_READY);
+    CHECK_FALSE(scene.is_loading());
+    const int texture = file->images[0].texture;
+    REQUIRE(device.textures.contains(texture));
+    CHECK(device.textures.at(texture) == std::pair{8, 4});
+    const std::vector<Drawn> draws = model_draws(frame);
+    REQUIRE(draws.size() == 1);
+    CHECK(draws[0].draw.pipeline == gd::PIPELINE_MODEL);
+    CHECK(draws[0].draw.instance_count == 2);
+    CHECK(draws[0].draw.texture == texture);
+    CHECK(draws[0].draw.index_count == static_cast<int>(p.indices.size()));
+    CHECK(draws[0].row[59] == 1.0f); // textured
+    CHECK(draws[0].row[39] == 0.0f); // lit
+    CHECK(draws[0].row[61] == static_cast<float>(gmod::WRAP_CLAMP));
+    // Placed as the item says: its front (glTF's +Z) down, its top (+Y) north
+    const gmod::ModelPart* part = part_of(scene, "moon");
+    REQUIRE(part != nullptr);
+    CHECK(part->set_id.second == "image");
+    const gvol::Frame local = gvol::local_frame(10.0, 60.0, 1000000.0);
+    check_near(part->origin, local.origin, 1e-12);
+    check_near(part->axes * Vec3{0.0, 0.0, 1.0}, local.up * -1.0, 1e-9);
+    check_near(part->axes * Vec3{0.0, 1.0, 0.0}, local.front, 1e-9);
+    CHECK(part->radius == Approx(std::sqrt(3.0) * 1e5));
+    // Picked with the index -1
+    const auto picked = scene.object_at(400.0, 300.0);
+    CHECK(picked == std::pair<std::string, long long>{"moon", -1});
+
+    SUBCASE("moved by a pose, not made again") {
+        scene.set_object_pose("moon", {10.0, 60.5, 1000000.0, 0.0, -90.0, 0.0});
+        CHECK(part_of(scene, "moon") == part);
+        check_near(part->origin, gvol::local_frame(10.0, 60.5, 1000000.0).origin, 1e-12);
+        scene.render(device);
+        CHECK(host.image_reads.size() == 1);
+    }
+    SUBCASE("another size or light: another model, its image read for it") {
+        go::SphereItem sun = moon;
+        sun.lon = 9.0;
+        sun.lit = false;
+        sun.image = "moon.png";
+        scene.add_object(sun, "sun");
+        scene.render(device);
+        REQUIRE(host.image_reads.size() == 2);
+        scene.image_ready(host.image_reads[1].second, 1, 1, std::vector<std::uint8_t>(4, 255));
+        const std::vector<Drawn> both = model_draws(scene.render(device));
+        REQUIRE(both.size() == 2);
+        int unlit = 0;
+        for (const Drawn& d : both) {
+            unlit += d.row[39] == 1.0f ? 1 : 0;
+        }
+        CHECK(unlit == 1);
+    }
+    SUBCASE("without its image: its fill, as before") {
+        moon.image = "";
+        scene.add_object(moon, "moon");
+        scene.render(device);
+        CHECK(part_of(scene, "moon") == nullptr);
+        CHECK(scene.meshes.sets.size() == 1);
+    }
+    SUBCASE("given back when no sphere shows it; made again after the GPU was lost") {
+        scene.gpu_lost();
+        scene.render(device);
+        REQUIRE(host.image_reads.size() == 2); // read again
+        scene.image_ready(host.image_reads[1].second, 8, 4, std::vector<std::uint8_t>(128, 90));
+        scene.render(device);
+        CHECK(file->state == gmod::FILE_READY);
+        const int again = file->images[0].texture;
+        CHECK(device.textures.contains(again));
+        scene.remove_object_id("moon");
+        scene.remove_object_id("twin");
+        scene.render(device);
+        CHECK_FALSE(device.textures.contains(again));
+        CHECK(scene.models.files.empty());
     }
 }

@@ -499,10 +499,18 @@ void ImageSets::upload(gd::RenderDevice& device) {
     for (const auto& s : sets) {
         auto& p = static_cast<SurfacePart&>(*s);
         const Pixels* own = p.own_pixels();
-        if (own == nullptr || p.texture != 0 || own->width > max_size || own->height > max_size) {
+        if (own == nullptr || own->width > max_size || own->height > max_size) {
             continue;
         }
-        p.texture = device.create_texture(own->width, own->height, own->rgba, false);
+        if (p.texture == 0) {
+            p.texture = device.create_texture(own->width, own->height, own->rgba, false);
+        } else if (p.changed_rows > 0) {
+            const int rows = std::min(p.changed_rows, own->height);
+            device.update_texture(p.texture, 0, 0, own->width, rows,
+                                  std::span(own->rgba).first(static_cast<std::size_t>(own->width) *
+                                                             static_cast<std::size_t>(rows) * 4));
+        }
+        p.changed_rows = 0;
     }
 }
 

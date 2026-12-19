@@ -339,11 +339,14 @@ void bind_objects(py::module_& m) {
         m, "SphereItem",
         "A sphere, or with radii (right, front, up: metres) an ellipsoid turned by heading, "
         "pitch and roll, its centre at lon, lat, alt. fill_colour (\"\" for none); an outline "
-        "in colour, width pixels: rings round it and meridians over its top.")
+        "in colour, width pixels: rings round it and meridians over its top. image: a file "
+        "drawn over it in place of the fill colour (a body: the Moon), an equirectangular map "
+        "round its up axis, longitude 0 at its front, 90 east at its left, latitude 90 at its "
+        "top; opaque, lit unless lit is False (the Sun).")
         .def(py::init([](double lon, double lat, double alt, double radius, const py::object& radii,
                          double heading, double pitch, double roll, const std::string& fill_colour,
                          const std::string& colour, double width, int rings, int meridians,
-                         bool lit, const std::string& altitude_mode) {
+                         bool lit, const std::string& altitude_mode, const std::string& image) {
                  go::SphereItem item;
                  item.lon = lon;
                  item.lat = lat;
@@ -360,6 +363,7 @@ void bind_objects(py::module_& m) {
                  item.meridians = meridians;
                  item.lit = lit;
                  item.altitude_mode = altitude_mode;
+                 item.image = image;
                  go::validate(item);
                  return item;
              }),
@@ -367,7 +371,8 @@ void bind_objects(py::module_& m) {
              py::arg("radii") = py::none(), py::arg("heading") = 0.0, py::arg("pitch") = 0.0,
              py::arg("roll") = 0.0, py::arg("fill_colour") = "#602060ff",
              py::arg("colour") = "#ff2060ff", py::arg("width") = 1.0, py::arg("rings") = 1,
-             py::arg("meridians") = 0, py::arg("lit") = true, py::arg("altitude_mode") = "auto")
+             py::arg("meridians") = 0, py::arg("lit") = true, py::arg("altitude_mode") = "auto",
+             py::arg("image") = "")
         .def_readwrite("lon", &go::SphereItem::lon)
         .def_readwrite("lat", &go::SphereItem::lat)
         .def_readwrite("alt", &go::SphereItem::alt)
@@ -382,7 +387,8 @@ void bind_objects(py::module_& m) {
         .def_readwrite("rings", &go::SphereItem::rings)
         .def_readwrite("meridians", &go::SphereItem::meridians)
         .def_readwrite("lit", &go::SphereItem::lit)
-        .def_readwrite("altitude_mode", &go::SphereItem::altitude_mode);
+        .def_readwrite("altitude_mode", &go::SphereItem::altitude_mode)
+        .def_readwrite("image", &go::SphereItem::image);
 
     py::class_<go::ConeItem>(
         m, "ConeItem",

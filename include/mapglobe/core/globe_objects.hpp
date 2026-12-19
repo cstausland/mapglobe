@@ -207,8 +207,14 @@ struct MeshItem {
 /// centre), and `radius` metres, or `radii` (right, front, up: east, north and up before it
 /// is turned by heading, pitch and roll; globe_volumes). It keeps its shape: vertical
 /// exaggeration raises its centre, not its size. fill_colour ("" for none), lit as a mesh;
-/// seen through, its far side is drawn before its near side. An outline in colour, width
-/// pixels: `rings` round it (1: round the middle) and `meridians` over its top (each 0 to
+/// seen through, its far side is drawn before its near side. `image` ("" for none): a
+/// picture over it in place of the fill colour (a body: the Moon), the file as the Host
+/// reads it, an equirectangular map round its up axis: longitude 0 at its front, 90 east at
+/// its left (as on the Earth seen from outside), latitude 90 at its top (pitch -90 turns
+/// its front down, to the Earth, its top to the north); drawn as a model is
+/// (globe_models::sphere_model): opaque, lit unless lit is false (the Sun), casting and
+/// receiving shadows; picked with the index -1. An outline in colour, width pixels:
+/// `rings` round it (1: round the middle) and `meridians` over its top (each 0 to
 /// globe_volumes::MAX_RINGS). On a 2D map: its outline seen from above (map_outline).
 struct SphereItem {
     double lon = 0.0;
@@ -226,6 +232,7 @@ struct SphereItem {
     int meridians = 0;
     bool lit = true;
     std::string altitude_mode = "auto";
+    std::string image;
 };
 
 /// A cone or a sensor's volume: its apex at lon, lat, alt

@@ -753,6 +753,10 @@ void GlobeView::set_object_points(const std::string& object_id, std::span<const 
     scene_->set_object_points(object_id, lons, lats, alts);
 }
 
+void GlobeView::set_grid_values(const std::string& object_id, std::span<const float> levels) {
+    scene_->set_grid_values(object_id, levels);
+}
+
 std::vector<std::string> GlobeView::object_ids() const {
     return scene_->object_ids();
 }

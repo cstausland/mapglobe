@@ -27,6 +27,8 @@
 // - The minimum pixel size (as Cesium's minimumPixelSize and maximumScale): a copy is drawn
 //   size_factor times larger than its scale, worked out from the distance in the vertex
 //   shader and the same way on the CPU (culling, picking).
+// - A sphere with an image on it (globe_objects::SphereItem's image: the Moon) is a model
+//   made here (sphere_model), not read: only its image is read, as a file beside a model's.
 
 #pragma once
 
@@ -71,6 +73,9 @@ constexpr int IMAGE_ASKED = 1;
 constexpr int IMAGE_DECODED = 2;
 constexpr int IMAGE_LOADED = 3;
 constexpr int IMAGE_FAILED = 4;
+// A sphere with an image (sphere_model): this many quads round it and from pole to pole
+constexpr int SPHERE_COLUMNS = 128;
+constexpr int SPHERE_ROWS = 64;
 
 /// A node in the model: its transform in its parent's space (translation, rotation as a
 /// quaternion x, y, z, w, and scale; or a matrix, column by column), the primitives drawn at
@@ -138,6 +143,19 @@ std::vector<std::string> model_buffer_paths(std::span<const std::uint8_t> file,
 ModelAsset build_model(std::span<const std::uint8_t> file, const std::string& path,
                        const std::map<std::string, std::vector<std::uint8_t>>& buffers);
 
+/// A sphere or an ellipsoid with an image over it, as a model (a body: the Moon): radii
+/// right, front and up (globe_objects::SphereItem's), about its origin; the image (a file,
+/// as the Host reads it) an equirectangular map, its longitudes -180 to 180 left to right
+/// round its up axis (+Y), longitude 0 at its front (+Z) and 90 east at its left (+X), as
+/// on the Earth seen from outside; its latitudes 90 to -90 top to bottom. SPHERE_COLUMNS x
+/// SPHERE_ROWS quads, opaque, single-sided; lit, or not (unlit: the Sun). One node, whose
+/// index (a pick's) is -1.
+ModelAsset sphere_model(const std::array<double, 3>& radii, const std::string& image, bool lit);
+/// What names such a model among the files (ModelPart::path): its image, radii and light;
+/// not a file's path.
+std::string sphere_model_key(const std::array<double, 3>& radii, const std::string& image,
+                             bool lit);
+
 /// A named node turned and moved (an articulation): heading, pitch and roll in degrees about
 /// the node's own up (+Y), left (+X) and front (+Z) axes, as a model is turned (heading
 /// turns the front to the right, pitch raises it, roll lowers the right side), after its own
@@ -183,6 +201,8 @@ public:
     double maximum_scale = 0.0;
     globe_device::Rgba tint = {1.0, 1.0, 1.0, 1.0};
     NodeMoves moves;
+    /// A model made here, not read (sphere_model): path only names it.
+    std::shared_ptr<const ModelAsset> made;
     // Placed once its file is read (ModelSets::choose)
     std::shared_ptr<const ModelAsset> asset;
     std::vector<Mat4> transforms; // node_transforms
@@ -285,7 +305,8 @@ public:
     /// The files parsed that it shares with other scenes (none: its own only).
     std::shared_ptr<ModelAssets> assets;
 
-    /// Also notes its file (one that failed is read again).
+    /// Also notes its file (one that failed is read again; a model made here is taken as
+    /// it is, and only its images are read).
     void add(std::shared_ptr<globe_chunks::ChunkedSet> chunk_set) override;
     const ModelFile* file(const std::string& path) const;
 

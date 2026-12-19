@@ -1325,8 +1325,18 @@ std::vector<Part> build_parts(const Item& given, const std::string& object_id, d
                                                colours, p.alts, false, mesh->lit)});
     } else if (const auto* sphere = std::get_if<SphereItem>(&item)) {
         const std::array<double, 3> radii = radii_of(*sphere);
-        const gvol::Frame frame = placed_item(item, mode, base, store)->frame;
-        if (!sphere->fill_colour.empty()) {
+        const Placement at = *placed_item(item, mode, base, store);
+        const gvol::Frame& frame = at.frame;
+        if (!sphere->image.empty()) {
+            // A model made here, its image read as a model's
+            auto body = std::make_shared<globe_models::ModelPart>(
+                part_id(object_id, "image"),
+                globe_models::sphere_model_key(radii, sphere->image, sphere->lit), frame, at.height,
+                1.0, 0.0, 0.0, gd::Rgba{1.0, 1.0, 1.0, 1.0}, globe_models::NodeMoves{});
+            body->made = std::make_shared<const globe_models::ModelAsset>(
+                globe_models::sphere_model(radii, sphere->image, sphere->lit));
+            parts.push_back({PartKind::models, std::move(body)});
+        } else if (!sphere->fill_colour.empty()) {
             parts.push_back({PartKind::meshes, closed_fill(part_id(object_id, "fill"),
                                                            gvol::ellipsoid_surface(frame, radii),
                                                            sphere->fill_colour, sphere->lit)});

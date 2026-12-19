@@ -126,7 +126,16 @@ def turn(seconds):                                 # since the time the points a
 
 `set_segments(id, starts, ends, colours, width)` takes (n, 3) arrays of lon, lat and height
 above the ellipsoid, and a colour for each segment or one for all; `set_object_points(id,
-lons, lats, alts)` takes arrays.
+lons, lats, alts)` takes arrays, and `set_grid_values(id, levels)` a grid's new levels as a
+2D array, rows × cols (NaN or `None` for none).
+
+A `SphereItem` with `image=` has a picture over it (an equirectangular map, longitude 0
+at its front): the Moon, turned to face the Earth below it with `pitch=-90`:
+
+```python
+moon = mg.SphereItem(lon, lat, 376_000_000.0, radius=1_737_400.0, pitch=-90.0,
+                     image="moon.jpg", colour="")
+```
 
 `GlobeWidget`'s signals are named as a 2D map widget's often are: `statusChanged`,
 `viewChanged`, `objectClicked`, `objectHovered`, `emptyClicked`, `doubleClicked`,

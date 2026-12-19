@@ -660,12 +660,7 @@ GridTexture grid_texture(const GridFrame& frame, std::span<const float> levels,
     out.pixels.width = TEXTURE_WIDTH;
     out.pixels.height = height;
     out.pixels.rgba.assign(static_cast<std::size_t>(width) * height * 4, 0);
-    for (long long cell = 0; cell < frame.cells(); ++cell) {
-        const int col = static_cast<int>(cell % frame.cols());
-        const int row = static_cast<int>(cell / frame.cols());
-        const bool drawn = frame.has_corners(col, row);
-        put_word(out.pixels, cell, drawn ? word_of(levels[static_cast<std::size_t>(cell)]) : NONE);
-    }
+    put_levels(out, frame, levels);
     const long long table = static_cast<long long>(out.table_row) * width;
     for (std::size_t k = 0; k <= colours.size(); ++k) {
         const gd::Rgba& c = k < colours.size() ? colours[k] : below;
@@ -686,6 +681,22 @@ GridTexture grid_texture(const GridFrame& frame, std::span<const float> levels,
         }
     }
     return out;
+}
+
+void put_levels(GridTexture& texture, const GridFrame& frame, std::span<const float> levels) {
+    if (static_cast<long long>(levels.size()) != frame.cells()) {
+        throw std::invalid_argument("a grid needs rows x cols levels");
+    }
+    const bool corners = frame.corners();
+    for (long long cell = 0; cell < frame.cells(); ++cell) {
+        const float level = levels[static_cast<std::size_t>(cell)];
+        bool drawn = true;
+        if (corners) {
+            drawn = frame.has_corners(static_cast<int>(cell % frame.cols()),
+                                      static_cast<int>(cell / frame.cols()));
+        }
+        put_word(texture.pixels, cell, drawn ? word_of(level) : NONE);
+    }
 }
 
 std::optional<int> colour_index(float level, int colours) {
@@ -862,6 +873,12 @@ GridPart::GridPart(globe_chunks::SetId id, GridFrame frame_, std::vector<float> 
     made = grid_texture(frame, levels, colours, below, ground_);
     make_mesh(mesh.width, mesh.height, mesh.lons, mesh.lats, heights, mesh.fx, mesh.fy, mesh.quads,
               ground_);
+}
+
+void GridPart::set_levels(std::span<const float> new_levels) {
+    put_levels(made, frame, new_levels);
+    levels.assign(new_levels.begin(), new_levels.end());
+    changed_rows = made.table_row;
 }
 
 std::optional<long long> GridPart::cell_with_value(double fx, double fy) const {

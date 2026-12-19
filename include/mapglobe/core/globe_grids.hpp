@@ -219,6 +219,10 @@ struct GridTexture {
 GridTexture grid_texture(const GridFrame& frame, std::span<const float> levels,
                          std::span<const globe_device::Rgba> colours,
                          const globe_device::Rgba& below, bool ground);
+/// Write the levels (rows x cols, row by row; NaN: none) into a grid's texture, as
+/// grid_texture does, and nothing else. Throws std::invalid_argument for a count that is not
+/// rows x cols.
+void put_levels(GridTexture& texture, const GridFrame& frame, std::span<const float> levels);
 
 /// The colour (its index in the table) of a level as the 2D map takes it: floor(level x n)
 /// clipped to the last colour, n (the below colour) below 0; nothing for NaN.
@@ -273,6 +277,10 @@ public:
 
     /// The cell with a value nearest a fractional position: its index (row x cols + col).
     std::optional<long long> cell_with_value(double fx, double fy) const;
+    /// Its levels given anew (rows x cols, row by row; NaN: none): its texture's levels are
+    /// written again, and their rows marked for the device (changed_rows); nothing else is
+    /// made again. Throws std::invalid_argument for a count that is not rows x cols.
+    void set_levels(std::span<const float> new_levels);
 
     const globe_images::Pixels* own_pixels() const override { return &made.pixels; }
     globe_tiles::GroundImage ground_image(int texture) const override;

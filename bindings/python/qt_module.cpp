@@ -421,6 +421,19 @@ PYBIND11_MODULE(_qt, m) {
                                     alts ? span_of(*alts) : std::span<const double>{});
             },
             py::arg("object_id"), py::arg("lons"), py::arg("lats"), py::arg("alts") = py::none())
+        .def(
+            "set_grid_values",
+            [](mq::GlobeView& v, const std::string& object_id,
+               const py::array_t<float, py::array::c_style | py::array::forcecast>& levels) {
+                if (levels.ndim() != 2) {
+                    throw py::value_error(
+                        "a grid's levels are rows x cols: a 2D array or a list of rows");
+                }
+                v.set_grid_values(
+                    object_id,
+                    std::span<const float>(levels.data(), static_cast<std::size_t>(levels.size())));
+            },
+            py::arg("object_id"), py::arg("levels"))
         .def("object_ids", &mq::GlobeView::object_ids)
         .def("object_at", &mq::GlobeView::object_at)
         .def("set_tile_download_enabled", &mq::GlobeView::set_tile_download_enabled)

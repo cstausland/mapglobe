@@ -376,6 +376,12 @@ public:
     /// latitude beyond -90 to 90.
     void set_object_points(const std::string& object_id, std::span<const double> lons,
                            std::span<const double> lats, std::span<const double> alts = {});
+    /// A grid's values given anew (a GridItem object's levels: rows x cols, row by row; NaN:
+    /// none), the rest of the item as it was: the levels in its texture are replaced, and
+    /// nothing is built again (its mesh, its frame's raster, its colours). Its item takes
+    /// the levels, so it keeps them when it is made again. Throws std::invalid_argument for
+    /// an unknown id, an object that is not a grid, or a count that is not rows x cols.
+    void set_grid_values(const std::string& object_id, std::span<const float> levels);
     std::vector<std::string> object_ids() const;
     void remove_parts(SceneObject& entry);
 

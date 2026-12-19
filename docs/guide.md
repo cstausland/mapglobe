@@ -58,6 +58,13 @@ take it, as do the calls that move objects ([below](#things-that-move)). The ite
   parts and a minimum size in pixels);
 - `Grid3DItem`: a 3D grid of values seen through as a cloud ([below](#3d-grids)).
 
+A `SphereItem` with an `image` has that picture over it in place of its fill colour: a body
+such as the Moon. The picture is an equirectangular map round the sphere's up axis, with
+longitude 0 at its front, 90 east at its left (as on the Earth seen from outside) and
+latitude 90 at its top. Pitch -90 turns the front down to the Earth and the top to the
+north. It is drawn as a model is: opaque, lit by the sun, or unlit with `lit` false (the
+Sun as a place). It casts and receives shadows and is picked with the index -1.
+
 `circle`, `ellipse`, `sector`, `annulus` and `corridor` give ready-made outlines, and
 `map_outline(item)` what a 2D map draws for an item. An item's `altitude_mode` says what
 its heights count from: `auto` (on the ground when all are 0, else above sea level),
@@ -168,6 +175,14 @@ open lines can carry `line_colours` itself.
 **Point sets.** `set_object_points(id, lons, lats, alts)` gives a `PointSetItem` new points,
 as many as wanted, the rest of the item as it was: 10,000 points in about a millisecond and
 a half.
+
+**Grid values.** `set_grid_values(id, levels)` gives a `GridItem` new levels (rows × cols,
+row by row; NaN for none), the rest of the item as it was: a coverage that changes with
+time. Only the levels in the grid's texture are replaced. Its mesh, its frame's raster and
+its colours are not built again. A million cells take under 4 ms, against 12 ms to add a
+grid in a lon/lat frame on the ground again; a grid in the air, or in another frame, also
+has its mesh or raster built when it is added. Picking takes the new levels at once, and
+the item keeps them.
 
 **Following.** `follow_object(id, range_m, heading, tilt, turn, duration)` has the camera
 follow a model, a sphere, a cone or a label: at each frame it looks at the object's origin

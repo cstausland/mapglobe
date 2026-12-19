@@ -1,3 +1,4 @@
+#include <mapglobe/core/globe_grids.hpp>
 #include <mapglobe/core/globe_math.hpp>
 #include <mapglobe/core/globe_picking.hpp>
 #include <mapglobe/core/globe_scene.hpp>
@@ -523,6 +524,27 @@ void GlobeScene::set_object_points(const std::string& object_id, std::span<const
     go::Item item = it->second.item;
     std::get<go::PointSetItem>(item).points = std::move(given);
     add_object(item, object_id);
+}
+
+void GlobeScene::set_grid_values(const std::string& object_id, std::span<const float> levels) {
+    const auto it = objects.find(object_id);
+    if (it == objects.end()) {
+        throw std::invalid_argument("there is no object " + object_id);
+    }
+    auto* grid = std::get_if<go::GridItem>(&it->second.item);
+    if (grid == nullptr) {
+        throw std::invalid_argument("only a grid takes values");
+    }
+    if (static_cast<long long>(levels.size()) != static_cast<long long>(grid->rows) * grid->cols) {
+        throw std::invalid_argument("a grid needs rows x cols levels");
+    }
+    grid->levels.assign(levels.begin(), levels.end());
+    for (auto& [kind, part] : it->second.parts) {
+        if (auto* cells = dynamic_cast<globe_grids::GridPart*>(part.get())) {
+            cells->set_levels(levels);
+        }
+    }
+    host.request_redraw();
 }
 
 void GlobeScene::move_object(const std::string& object_id, SceneObject& entry, go::Item item) {
