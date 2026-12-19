@@ -3,7 +3,8 @@
 // its images with the ones that tool drew).
 //
 //   mapglobe_snapshot out.png --lon 16 --lat 69.3 --height 400000 [--heading 0] [--tilt 0]
-//       [--size 1200x800] [--lit] [--edges] [--api OpenGL|Direct3D11|Direct3D12|Vulkan]
+//       [--roll 0] [--size 1200x800] [--lit] [--edges]
+//       [--api OpenGL|Direct3D11|Direct3D12|Vulkan]
 //       [--tiles folder] [--layers natural_earth,osm] [--feather 1.5] [--coastlines]
 //       [--graticule] [--sky-height 3] [--line 16,69,16.5,69.2@2990] [--line-colour #ff..]
 //       [--line-width 3] [--depth-mode range|clear] [--depth-ratio 10000]
@@ -30,6 +31,8 @@
 // with their trails, sensors and labels as they are S seconds into the play
 // (demo_moving.hpp, MOVING_VIEW), and --follow has the camera follow the first from behind.
 // --field-of-view the camera's angle from the top of the view to its bottom, in degrees.
+// --roll turns the picture about the line of sight (degrees, the right side lowered); a
+// height beyond 8 Earth radii is kept as given.
 // --time-frames N draws N more
 // frames once everything is loaded and prints the mean time of one, read back (so the GPU's
 // time is in it).
@@ -114,6 +117,7 @@ int main(int argc, char* argv[]) {
     const auto height = value("height", "16000000");
     const auto heading = value("heading", "0");
     const auto tilt = value("tilt", "0");
+    const auto roll = value("roll", "0");
     const auto size = value("size", "1200x800");
     const auto lit = flag("lit");
     const auto edges = flag("edges");
@@ -291,6 +295,7 @@ int main(int argc, char* argv[]) {
     state.height = parser.value(height).toDouble();
     state.heading = parser.value(heading).toDouble();
     state.tilt = parser.value(tilt).toDouble();
+    state.roll = parser.value(roll).toDouble();
     state.lit = parser.isSet(lit);
     view.apply_view_state(state);
     view.set_tile_edges(parser.isSet(edges));

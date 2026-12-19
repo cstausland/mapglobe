@@ -1,4 +1,4 @@
-// The camera's field of view: a setting, 40 degrees by default, 1 to 120; not part of the
+// The camera's field of view: a setting, 40 degrees by default, 0.01 to 120; not part of the
 // view, and the camera stays where it is when it changes. What measures in pixels follows
 // it: a pixel's ray and the point it shows, the frame's projection, picking, looking around,
 // the arrow keys and zoom_to_bbox. (Tile detail: tests/test_tiles.cpp.)
@@ -132,14 +132,14 @@ TEST_CASE("field of view: what is refused, and the angle stays as it was") {
     scene.set_field_of_view(30.0);
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const double inf = std::numeric_limits<double>::infinity();
-    for (const double wrong : {0.0, 0.999, 120.001, 180.0, -40.0, nan, inf, -inf}) {
+    for (const double wrong : {0.0, 0.00999, 120.001, 180.0, -40.0, nan, inf, -inf}) {
         CAPTURE(wrong);
         CHECK(error_of([&] { scene.set_field_of_view(wrong); }) ==
-              "the field of view must be from 1 to 120 degrees");
+              "the field of view must be from 0.01 to 120 degrees");
         CHECK(scene.field_of_view() == 30.0);
     }
     scene.set_field_of_view(gc::MIN_FIELD_OF_VIEW);
-    CHECK(scene.field_of_view() == 1.0);
+    CHECK(scene.field_of_view() == 0.01);
     scene.set_field_of_view(gc::MAX_FIELD_OF_VIEW);
     CHECK(scene.field_of_view() == 120.0);
 }

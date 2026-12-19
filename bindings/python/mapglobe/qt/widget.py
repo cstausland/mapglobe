@@ -675,11 +675,47 @@ class GlobeWidget(QWidget):
         in degrees (40 by default); the width follows from the view's shape. The camera
         stays where it is: a smaller angle magnifies, a larger one shows more round the
         same middle. A setting for the application to keep, not part of view_state.
-        ValueError outside 1 to 120."""
+        ValueError outside 0.01 to 120."""
         self.globe.set_field_of_view(degrees)
 
     def field_of_view(self):
         return self.globe.field_of_view()
+
+    def set_camera_pose(self, eye, forward, up):
+        """Place the camera from outside: the eye (ECEF metres, x, y, z) looking along
+        forward, with up the picture's up (ECEF; made square to forward). It may roll, look
+        anywhere and stand anywhere; it is kept as given until the mouse, the keys or a call
+        move the camera, and the first such move drops the roll. ValueError for values
+        that are not numbers, a forward of no length, or an up along it."""
+        self.globe.set_camera_pose(eye, forward, up)
+
+    def camera_pose(self):
+        """{"eye": (x, y, z), "forward": (x, y, z), "up": (x, y, z)} in ECEF."""
+        return self.globe.camera_pose()
+
+    def set_camera_input(self, on):
+        """Off: the mouse, the wheel and the keys leave the camera to the application
+        (clicks, double clicks, hovering and the context menu still come)."""
+        self.globe.set_camera_input(on)
+
+    def camera_input(self):
+        return self.globe.camera_input()
+
+    def set_max_distance(self, metres):
+        """How far from the Earth's centre the user may take the camera: 8 Earth radii by
+        default, from 2 Earth radii to 1e10 m (ValueError outside)."""
+        self.globe.set_max_distance(metres)
+
+    def max_distance(self):
+        return self.globe.max_distance()
+
+    def set_star_rotation(self, j2000_to_ecef):
+        """The rotation (3 x 3, rows) from J2000 directions to ECEF the stars are drawn
+        with: an application's own for the time, or None for MapGlobe's (precession and the
+        sidereal time). ValueError for a matrix that is not a rotation."""
+        if j2000_to_ecef is not None:
+            j2000_to_ecef = [[float(v) for v in row] for row in j2000_to_ecef]
+        self.globe.set_star_rotation(j2000_to_ecef)
 
     def set_depth_slicing(self, mode, max_ratio):
         """DEPTH_RANGE or DEPTH_CLEAR (mapglobe.qt._qt), and the largest far / near

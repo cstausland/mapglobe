@@ -125,7 +125,9 @@ float air_along(float u, float t0, float t1, float lowest, float before)
 // in the unit direction sun, and in transmittance what is left of the light from behind:
 // from where the ray enters the air to where it leaves, meets the ground or reaches
 // max_distance; in steps that crowd towards the ray's lowest point, where the air is
-// thickest. As globe_atmosphere::march.
+// thickest. As globe_atmosphere::march. It counts along the ray from that lowest point,
+// found from the vector itself: from an eye far out (1e10 m), b * b - r * r and points at
+// distances along the ray from the eye would be lost in float32.
 vec3 air_march(vec3 position, vec3 view, vec3 sun, int steps, float max_distance,
                out vec3 transmittance)
 {
@@ -138,37 +140,45 @@ vec3 air_march(vec3 position, vec3 view, vec3 sun, int steps, float max_distance
         r = AIR_BOTTOM;
     }
     float top_radius = AIR_BOTTOM + (AIR_TOP - AIR_BOTTOM) * scale;
+    // s: along the ray from its point nearest the centre (the eye at s = b)
     float b = dot(position, view);
-    float top = b * b - (r - top_radius) * (r + top_radius);
+    vec3 nearest = position - view * b;
+    float d = length(nearest);
+    float top = (top_radius - d) * (top_radius + d);
     if (top < 0.0)
         return light;                  // the ray passes the air by
-    float t_exit = -b + sqrt(top);
-    if (t_exit <= 0.0)
+    float s_exit = sqrt(top);
+    if (s_exit <= b)
         return light;                  // the air is behind
-    float t0 = max(-b - sqrt(top), 0.0);
-    float t1 = t_exit;
-    float ground = b * b - (r - AIR_BOTTOM) * (r + AIR_BOTTOM);
+    float s0 = max(-s_exit, b);
+    float s1 = s_exit;
+    float s_reach = max_distance + b;
+    float ground = (AIR_BOTTOM - d) * (AIR_BOTTOM + d);
     if (ground >= 0.0) {
-        float t_ground = -b - sqrt(ground);
-        if (t_ground > 0.0)
-            t1 = min(t1, t_ground);
+        float s_ground = -sqrt(ground);
+        if (s_ground > b) {
+            s1 = min(s1, s_ground);
+            // A point on the ground, within what float32 keeps of its distance
+            if (abs(s_reach - s_ground) < 1e-6 * max_distance)
+                s_reach = s_ground;
+        }
     }
-    t1 = min(t1, max_distance);
-    if (!(t1 > t0))
+    s1 = min(s1, s_reach);
+    if (!(s1 > s0))
         return light;
-    float lowest = clamp(-b, t0, t1);
-    float before = (lowest - t0) / (t1 - t0);
+    float lowest = clamp(0.0, s0, s1);
+    float before = (lowest - s0) / (s1 - s0);
     float nu = dot(view, sun);
     float phase_r = 3.0 / (16.0 * AIR_PI) * (1.0 + nu * nu);
     float g2 = MIE_G * MIE_G;
     float phase_m = 3.0 / (8.0 * AIR_PI) * (1.0 - g2) / (2.0 + g2) * (1.0 + nu * nu)
                     / pow(1.0 + g2 - 2.0 * MIE_G * nu, 1.5);
     float n = float(steps);
-    float start = t0;
+    float start = s0;
     for (int i = 0; i < steps; ++i) {
-        float end = air_along(float(i + 1) / n, t0, t1, lowest, before);
+        float end = air_along(float(i + 1) / n, s0, s1, lowest, before);
         float dt = (end - start) / scale;
-        vec3 p = position + view * air_along((float(i) + 0.5) / n, t0, t1, lowest, before);
+        vec3 p = nearest + view * air_along((float(i) + 0.5) / n, s0, s1, lowest, before);
         start = end;
         float rp = length(p);
         float mu_s = dot(p, sun) / rp;

@@ -51,6 +51,7 @@ layout(std140, binding = 1) uniform Draw {
 const vec3 INVERSE_RADII = vec3(1.0 / 6378137.0, 1.0 / 6378137.0, 1.0 / 6356752.314245);
 const float MEAN_RADIUS = 6371000.0;
 const float MIN_GLOW_PIXELS = 4.0;
+const float FAR_SKY_HEIGHT = 4.0e7;       // as sky.frag
 // A star of this magnitude (at brightness 1) is drawn at full strength in one pixel's
 // disc; fainter ones are dimmer, brighter ones larger.
 const float FULL_MAGNITUDE = 3.0;
@@ -70,8 +71,13 @@ float darkness(vec3 ecef_direction)
     vec3 dir = normalize(ecef_direction * INVERSE_RADII);
     float height = max(frame.eye_high.w, 0.0);
     float horizon_distance = sqrt(height * (2.0 * MEAN_RADIUS + height));
-    float dip = atan(horizon_distance, MEAN_RADIUS);
-    float elevation = asin(clamp(dot(dir, up), -1.0, 1.0)) + dip;
+    float elevation;                   // as sky.frag's above_horizon
+    if (height > FAR_SKY_HEIGHT) {
+        elevation = atan(length(cross(dir, up)), -dot(dir, up))
+                    - atan(MEAN_RADIUS, horizon_distance);
+    } else {
+        elevation = asin(clamp(dot(dir, up), -1.0, 1.0)) + atan(horizon_distance, MEAN_RADIUS);
+    }
     float pixel = 2.0 * frame.camera.y / frame.viewport.y;
     float glow_height = max(frame.atmosphere.x, 1.0);
     float scale_height = max(frame.atmosphere.y, 1.0);

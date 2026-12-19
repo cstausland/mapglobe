@@ -166,10 +166,102 @@ class WidgetChecks:
         self.assertNotIn("field_of_view", before)
         self.globe.apply_view_state({"lon": 10.0, "lat": 50.0, "height": 1.0e6})
         self.assertEqual(self.globe.field_of_view(), 20.0)
-        for wrong in (0.5, 121.0, math.nan):
+        for wrong in (0.005, 121.0, math.nan):
             with self.assertRaises(ValueError):
                 self.globe.set_field_of_view(wrong)
         self.assertEqual(self.globe.field_of_view(), 20.0)
+
+    def test_camera_pose(self):
+        lon, lat = VIEW["lon"], VIEW["lat"]
+        self.globe.add_object(self.impl.ShapeItem(
+            [[[lon - 2.0, lat], [lon + 2.0, lat]]], colour="#ff0000", width=6.0), "line")
+
+        def red_extent():
+            """The red line's width and height in the picture, in pixels."""
+            image = self.settle()
+            xs, ys = [], []
+            for y in range(0, image.height(), 2):
+                for x in range(0, image.width(), 2):
+                    if image.pixelColor(x, y).name() == "#ff0000":
+                        xs.append(x)
+                        ys.append(y)
+            self.assertTrue(xs)
+            return max(xs) - min(xs), max(ys) - min(ys)
+
+        # Straight down, north up: the east-west line lies across
+        width, height = red_extent()
+        self.assertGreater(width, 4 * height)
+        pose = self.globe.camera_pose()
+        self.assertEqual(set(pose), {"eye", "forward", "up"})
+        eye, forward = pose["eye"], pose["forward"]
+        self.assertAlmostEqual(math.hypot(*eye), 6363000.0 + 400000.0, delta=20000.0)
+        # East up the picture: the line stands
+        east = (-math.sin(math.radians(lon)), math.cos(math.radians(lon)), 0.0)
+        changed = Recorder(self.globe.viewChanged)
+        self.globe.set_camera_pose(eye, forward, east)
+        self.assertTrue(changed.calls)
+        width, height = red_extent()
+        self.assertGreater(height, 4 * width)
+        got = self.globe.camera_pose()
+        for a, b in zip(got["up"], east):
+            self.assertAlmostEqual(a, b, places=9)
+
+        # A roll, in the view state and back
+        self.globe.apply_view_state({"lon": lon, "lat": lat - 3.0, "height": 400000.0,
+                                     "heading": 0.0, "tilt": 45.0})
+        self.assertNotIn("roll", self.globe.view_state())
+        pose = self.globe.camera_pose()
+        f, u = pose["forward"], pose["up"]
+        right = (f[1] * u[2] - f[2] * u[1], f[2] * u[0] - f[0] * u[2], f[0] * u[1] - f[1] * u[0])
+        r = math.radians(60.0)
+        rolled = tuple(math.cos(r) * a + math.sin(r) * b for a, b in zip(u, right))
+        self.globe.set_camera_pose(pose["eye"], f, rolled)
+        state = self.globe.view_state()
+        self.assertAlmostEqual(state["roll"], 60.0, places=6)
+        self.globe.apply_view_state(VIEW)
+        self.assertNotIn("roll", self.globe.view_state())
+        self.globe.apply_view_state(state)
+        self.assertAlmostEqual(self.globe.view_state()["roll"], 60.0, places=6)
+        for wrong in (lambda: self.globe.set_camera_pose(eye, (0.0, 0.0, 0.0), east),
+                      lambda: self.globe.set_camera_pose(eye, forward, forward),
+                      lambda: self.globe.set_camera_pose((math.nan, 0.0, 0.0), forward, east)):
+            with self.assertRaises(ValueError):
+                wrong()
+
+        # The camera input off: a drag leaves the camera alone, a click still comes
+        self.globe.apply_view_state(VIEW)
+        self.assertTrue(self.globe.camera_input())
+        self.globe.set_camera_input(False)
+        self.assertFalse(self.globe.camera_input())
+        before = self.globe.view_state()
+        mouse(self.globe, QEvent.Type.MouseButtonPress, 400, 300, Qt.MouseButton.LeftButton)
+        mouse(self.globe, QEvent.Type.MouseMove, 450, 340, Qt.MouseButton.LeftButton)
+        mouse(self.globe, QEvent.Type.MouseButtonRelease, 450, 340, Qt.MouseButton.LeftButton)
+        key(self.globe, Qt.Key.Key_Up)
+        self.settle()
+        self.assertEqual(self.globe.view_state(), before)
+        self.globe.set_camera_input(True)
+
+        # The largest distance, and a field of view to 0.01 degrees
+        self.assertAlmostEqual(self.globe.max_distance(), 8.0 * 6378137.0)
+        self.globe.set_max_distance(1.0e10)
+        self.assertEqual(self.globe.max_distance(), 1.0e10)
+        for wrong in (1.0e6, 2.0e10, math.nan):
+            with self.assertRaises(ValueError):
+                self.globe.set_max_distance(wrong)
+        self.globe.set_field_of_view(0.01)
+        self.assertEqual(self.globe.field_of_view(), 0.01)
+
+        # The stars' rotation: the application's, or MapGlobe's own
+        c, s = math.cos(0.5), math.sin(0.5)
+        self.globe.set_star_rotation([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+        import numpy
+        self.globe.set_star_rotation(numpy.eye(3))
+        self.globe.set_star_rotation(None)
+        for wrong in ([[2.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                      [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]]):
+            with self.assertRaises(ValueError):
+                self.globe.set_star_rotation(wrong)
 
     def test_lighting_key(self):
         changed = Recorder(self.globe.viewChanged)

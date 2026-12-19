@@ -159,7 +159,7 @@ SECONDS` and `--follow`.
 
 The camera sees 40° from the top of the view to its bottom. How much it sees across
 follows from the view's shape: about 52° in a 4:3 window, 66° in a 16:9 one.
-`set_field_of_view(degrees)` changes the angle, from 1° to 120°, and `field_of_view()`
+`set_field_of_view(degrees)` changes the angle, from 0.01° to 120°, and `field_of_view()`
 gives it.
 
 **What it changes.** The camera stays where it is. A smaller angle magnifies, as a long
@@ -198,7 +198,8 @@ wheel: zooming moves the camera, as people expect of a globe, and a second kind 
 a key would be taken for it. Keep 40° as the default, so that nothing changes for users who
 leave it alone. A choice of about 15° to 90° covers what a user would want for a look:
 flatter at the low end, wide at the high end. Label it with its direction, for example
-"Field of view (vertical)", in degrees. Below about 10° the view is a telescope. Seen from
+"Field of view (vertical)", in degrees. Below about 10° the view is a telescope, and at
+0.01° a strong one: from the Moon's distance it shows 67 km from top to bottom. Seen from
 far off, it needs tiles many levels down, which take longer to come.
 
 **What it is not.** A view through a sensor's cone, or binoculars that narrow the view for
@@ -207,6 +208,59 @@ be built on the same call, in the application.
 
 The demo's *View, Field of view* tries a few angles, and the snapshot tool takes
 `--field-of-view DEGREES`.
+
+## The camera placed by the application
+
+The camera is the user's to move with the mouse, the wheel and the keys. An application
+that knows where a camera is, on a spacecraft, an aircraft or a sensor, places it itself.
+
+**A pose.** `set_camera_pose(eye, forward, up)` puts the camera at `eye` (ECEF metres, x, y
+and z from the Earth's centre) looking along `forward`, with `up` the picture's up. Up is
+made square to forward, so it need only not lie along it, and neither needs a length of 1.
+The camera may roll (the picture turned about the line of sight), look anywhere and stand
+anywhere: far beyond where the user may zoom out, or under the ground. It jumps there, and
+a flight, the drift after a drag and following end. `camera_pose()` gives the eye, forward
+and up back, the two directions of length 1. Values that are not numbers, a forward of no
+length, or an up along forward are refused, and the camera stays where it was.
+
+**Kept as given.** With terrain on, the camera is lifted to stay above the ground as finer
+heights come in. A pose is not: it stays where it was put until the user or a call moves
+the camera. The first such move levels it: the roll goes, and the camera looks where it
+looked. A drag then takes hold of the ground under the pointer in the level view. A click
+leaves the camera as it is.
+
+**The roll in the view.** `view_state()` has `roll` (degrees, the right side lowered) when
+the camera has one; in Python the key is there only then. `apply_view_state` takes it, and
+a view without a roll is level.
+
+**The input off.** `set_camera_input(false)` leaves the camera to the application: the
+mouse, the wheel and the keys no longer move it, and a press does not stop a flight the
+application started. Clicks, double clicks, hovering and the context menu still come, and
+so do the keys that are not the camera's (L for the lighting). An application that places
+the camera at each tick, as from a satellite, turns it off. `camera_input()` gives the
+setting.
+
+**Far out.** The user may zoom out to 8 Earth radii, about 51,000 km from the Earth's
+centre. `set_max_distance(metres)` allows from 2 Earth radii to 1e10 m (ten million
+kilometres, 26 times the Moon's distance), and `max_distance()` gives it. A camera beyond a
+new limit stays where it is: zooming out leaves it there, and zooming in brings it nearer.
+A pose is not held to the limit.
+
+**Near and far at once.** A camera a few metres from a spacecraft, with the Earth far
+beyond it, sees from a few metres to hundreds of millions. The frame is then drawn in more
+depth slices, up to eight, so that each keeps the depth precision it needs. There is nothing
+to set.
+
+**The stars' rotation.** MapGlobe places the stars for the time with the precession of
+the equinoxes and the sidereal time. It leaves out nutation (up to 17″), aberration (20″),
+UT1 − UTC (up to 13″) and the stars' proper motions: less than a pixel at the usual angles,
+but many pixels at a degree or less. An application with its own Earth frame gives
+`set_star_rotation(matrix)`: the 3 × 3 rotation from J2000 directions to ECEF, as rows.
+`None` in Python, `std::nullopt` in C++, goes back to MapGlobe's own. A matrix that is not
+a rotation is refused. Aberration is not a rotation: for arcsecond work, give the stars'
+apparent places with `set_star_catalogue`.
+
+The snapshot tool takes `--roll DEGREES`, and keeps a `--height` beyond 8 Earth radii.
 
 ## The stars
 

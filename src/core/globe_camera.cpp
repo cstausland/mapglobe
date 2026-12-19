@@ -30,6 +30,27 @@ HeadingTilt heading_tilt_in_frame(Vec3 forward, Vec3 cam_up, Vec3 east, Vec3 nor
     return {py::mod(py::degrees(std::atan2(he, hn)), 360.0), tilt};
 }
 
+HeadingTiltRoll heading_tilt_roll_in_frame(Vec3 forward, Vec3 cam_up, Vec3 east, Vec3 north,
+                                           Vec3 up, double fallback_heading) {
+    // The level camera's up: square to forward, in the upright plane through it
+    Vec3 level_up = up - forward * dot(forward, up);
+    const double s = norm(level_up);
+    // The tilt from the sine too: near straight down or up, acos alone loses it
+    const double tilt = py::degrees(std::atan2(s, -dot(forward, up)));
+    if (s < 1e-9) {
+        // Straight down or up: the heading from the camera's up, no roll
+        const HeadingTilt ht =
+            heading_tilt_in_frame(forward, cam_up, east, north, up, fallback_heading);
+        return {ht.heading, tilt, 0.0};
+    }
+    level_up = level_up / s;
+    const Vec3 level_right = cross(forward, level_up);
+    const HeadingTilt ht =
+        heading_tilt_in_frame(forward, level_up, east, north, up, fallback_heading);
+    const double roll = py::degrees(std::atan2(dot(cam_up, level_right), dot(cam_up, level_up)));
+    return {ht.heading, tilt, roll};
+}
+
 Pose pose_from_look_at(const LookAt& look) {
     const Vec3 target = gm::geodetic_point(look.lon, look.lat, look.height);
     const gm::Enu enu = gm::enu_axes(look.lon, look.lat);
@@ -85,7 +106,14 @@ Axes GlobeCamera::axes() const {
     const Vec3 horizontal = std::sin(h) * enu.east + std::cos(h) * enu.north;
     const Vec3 forward = std::sin(t) * horizontal - std::cos(t) * enu.up;
     const Vec3 cam_up = std::cos(t) * horizontal + std::sin(t) * enu.up;
-    return {forward, cam_up, cross(forward, cam_up)};
+    const Vec3 right = cross(forward, cam_up);
+    if (roll == 0.0) {
+        return {forward, cam_up, right};
+    }
+    // Turned about forward: the right side lowered
+    const double r = py::radians(roll);
+    return {forward, std::cos(r) * cam_up + std::sin(r) * right,
+            std::cos(r) * right - std::sin(r) * cam_up};
 }
 
 void GlobeCamera::set_pose(Vec3 eye_point, Vec3 forward, Vec3 cam_up, bool keep_height) {
@@ -100,6 +128,25 @@ void GlobeCamera::set_pose(Vec3 eye_point, Vec3 forward, Vec3 cam_up, bool keep_
     }
     heading = ht.heading;
     tilt = ht.tilt;
+    roll = 0.0;
+}
+
+void GlobeCamera::set_pose_with_roll(Vec3 eye_point, Vec3 forward, Vec3 cam_up) {
+    const gm::Geodetic g = gm::point_to_geodetic(eye_point);
+    const gm::Enu enu = gm::enu_axes(g.lon, g.lat);
+    const HeadingTiltRoll htr =
+        heading_tilt_roll_in_frame(forward, cam_up, enu.east, enu.north, enu.up, heading);
+    lon = gm::wrap_lon(g.lon);
+    lat = g.lat;
+    height = g.height;
+    heading = htr.heading;
+    tilt = htr.tilt;
+    roll = htr.roll;
+}
+
+Pose GlobeCamera::pose() const {
+    const Axes a = axes();
+    return {eye(), a.forward, a.cam_up};
 }
 
 Mat3 GlobeCamera::view_rotation() const {
@@ -174,7 +221,7 @@ LookAt GlobeCamera::look_at(Vec3 target) const {
 }
 
 CameraState GlobeCamera::state() const {
-    return {lon, lat, height, heading, tilt};
+    return {lon, lat, height, heading, tilt, roll};
 }
 
 void GlobeCamera::apply_state(const CameraState& s) {
@@ -183,6 +230,7 @@ void GlobeCamera::apply_state(const CameraState& s) {
     height = s.height;
     heading = py::mod(s.heading, 360.0);
     tilt = std::max(0.0, std::min(175.0, s.tilt));
+    roll = s.roll == 0.0 ? 0.0 : py::mod(s.roll + 180.0, 360.0) - 180.0;
 }
 
 // ----------------------------------------------------------------- CameraController
@@ -227,8 +275,13 @@ double CameraController::ground_height(double lon, double lat) const {
     return std::isnan(h) ? heights.ground_height(lon, lat) : h;
 }
 
+void CameraController::take_camera() {
+    camera.roll = 0.0;
+    placed = false;
+}
+
 bool CameraController::keep_above_ground() {
-    if (!heights.layer()) {
+    if (placed || !heights.layer()) {
         return false;
     }
     const double lowest = ground_height(camera.lon, camera.lat) + camera.min_height;
@@ -240,7 +293,9 @@ bool CameraController::keep_above_ground() {
 }
 
 void CameraController::press(double x, double y, int button, int modifiers, double /*now*/) {
-    stop_animations();
+    if (input_enabled) {
+        stop_animations();
+    }
     press_button = button;
     press_x = x;
     press_y = y;
@@ -248,6 +303,9 @@ void CameraController::press(double x, double y, int button, int modifiers, doub
     last_y = y;
     moved = false;
     mode = MODE_NONE;
+    if (!input_enabled) {
+        return; // clicks and the context menu only
+    }
     if (button == BUTTON_LEFT) {
         if (modifiers & MOD_CTRL) {
             mode = MODE_LOOK;
@@ -265,14 +323,14 @@ void CameraController::press(double x, double y, int button, int modifiers, doub
 }
 
 bool CameraController::move(double x, double y, double now) {
+    if (press_button != 0 && std::abs(x - press_x) + std::abs(y - press_y) > 3.0) {
+        moved = true; // not a click (with the camera input off too)
+    }
     if (mode == MODE_NONE) {
         return false;
     }
     const double dx = x - last_x;
     const double dy = y - last_y;
-    if (std::abs(x - press_x) + std::abs(y - press_y) > 3.0) {
-        moved = true;
-    }
     last_x = x;
     last_y = y;
     if (follow && (mode == MODE_PAN || mode == MODE_LOOK)) {
@@ -282,6 +340,23 @@ bool CameraController::move(double x, double y, double now) {
         }
         stop_following();
     }
+    if (mode == MODE_ZOOM && !moved) {
+        return false;
+    }
+    if (camera.roll != 0.0) {
+        // The first move levels the camera, its line of sight kept; a pan or a zoom takes
+        // hold of the ground again where the cursor is in the level view
+        take_camera();
+        if (mode == MODE_PAN) {
+            begin_pan(x, y);
+            listener->camera_changed();
+            return true;
+        }
+        if (mode == MODE_ZOOM) {
+            zoom_anchor = ground_point(press_x, press_y);
+        }
+    }
+    take_camera();
     if (mode == MODE_PAN) {
         drag_pan(x, y, now);
     } else if (mode == MODE_ORBIT && follow) {
@@ -293,9 +368,6 @@ bool CameraController::move(double x, double y, double now) {
     } else if (mode == MODE_LOOK) {
         drag_look(dx, dy);
     } else if (mode == MODE_ZOOM) {
-        if (!moved) {
-            return false;
-        }
         if (follow) {
             zoom_following(-dy * 0.01);
         } else {
@@ -325,7 +397,9 @@ void CameraController::release(double x, double y, int button, double now) {
 }
 
 void CameraController::double_click(double x, double y, int button, double now) {
-    stop_animations();
+    if (input_enabled) {
+        stop_animations();
+    }
     mode = MODE_NONE;
     press_button = button; // the release that follows is ignored
     moved = true;
@@ -335,10 +409,10 @@ void CameraController::double_click(double x, double y, int button, double now) 
             return;
         }
         listener->double_clicked(x, y);
-        if (double_click_zoom) {
+        if (double_click_zoom && input_enabled) {
             fly_to_point(*point, 0.5, now);
         }
-    } else if (button == BUTTON_RIGHT) {
+    } else if (button == BUTTON_RIGHT && input_enabled) {
         if (follow) {
             wheel_remaining -= std::log(2.0); // twice as far from the followed point
             listener->camera_changed();
@@ -352,6 +426,10 @@ void CameraController::double_click(double x, double y, int button, double now) 
 }
 
 void CameraController::wheel(double x, double y, double delta, int modifiers, double /*now*/) {
+    if (!input_enabled) {
+        return;
+    }
+    take_camera();
     flight.reset();
     inertia_axis.reset();
     const double notches = delta / 120.0;
@@ -375,6 +453,9 @@ void CameraController::wheel(double x, double y, double delta, int modifiers, do
 }
 
 bool CameraController::key(const std::string& name, int modifiers, double now) {
+    if (!input_enabled) {
+        return false;
+    }
     if (name == "Escape") {
         cancel();
         return true;
@@ -392,6 +473,7 @@ bool CameraController::key(const std::string& name, int modifiers, double now) {
     }
     if (dx != 0.0 || dy != 0.0) {
         stop_animations();
+        take_camera();
         if (modifiers & MOD_SHIFT) {
             const std::optional<Vec3> centre = centre_ground_point();
             if (follow) {
@@ -412,6 +494,7 @@ bool CameraController::key(const std::string& name, int modifiers, double now) {
         return true;
     }
     if (name == "Plus" || name == "PageUp" || name == "Minus" || name == "PageDown") {
+        take_camera();
         wheel_anchor = centre_ground_point();
         wheel_x = camera.view_width * 0.5;
         wheel_y = camera.view_height * 0.5;
@@ -444,7 +527,7 @@ namespace {
 
 bool same_state(const CameraState& a, const CameraState& b) {
     return a.lon == b.lon && a.lat == b.lat && a.height == b.height && a.heading == b.heading &&
-           a.tilt == b.tilt;
+           a.tilt == b.tilt && a.roll == b.roll;
 }
 
 /// How long a flight over an arc of this many metres takes, when nothing says; and how
@@ -540,6 +623,7 @@ bool CameraController::tick(double now) {
 
 void CameraController::start_flight(const LookAt& start, const LookAt& end, double now,
                                     double duration, double hop_range) {
+    take_camera(); // a flight is level
     follow.reset();
     inertia_axis.reset();
     wheel_remaining = 0.0;
@@ -601,6 +685,7 @@ void CameraController::start_following(const FollowTarget& target, std::optional
                                        bool turning, double now, double duration) {
     const LookAt start = current_look_at();
     stop_animations();
+    take_camera();    // following is level
     mode = MODE_NONE; // a drag ends
     const Vec3 point = gm::geodetic_point(target.lon, target.lat, target.height);
     const LookAt seen = camera.look_at(point);
@@ -1053,7 +1138,8 @@ bool CameraController::eye_allowed(Vec3 e) const {
     if (g.height - ground < camera.min_height - 1e-6) {
         return false;
     }
-    return norm(e) <= camera.max_distance;
+    // Beyond the largest distance (a camera placed there): no farther out
+    return norm(e) <= std::max(camera.max_distance, norm(camera.eye()) + 1e-6);
 }
 
 void CameraController::keep_globe_in_view() {
@@ -1078,7 +1164,7 @@ void CameraController::zoom_toward(std::optional<Vec3> anchor, double log_factor
             wanted = std::max(wanted, std::min(distance, camera.min_height));
         }
         const Vec3 nearer = *anchor + (e - *anchor) * (wanted / std::max(distance, 1e-9));
-        if (distance > 1e-9 && norm(nearer) <= camera.max_distance) {
+        if (distance > 1e-9 && norm(nearer) <= std::max(camera.max_distance, norm(e))) {
             const Axes a = camera.axes();
             camera.set_pose(nearer, a.forward, a.cam_up, false);
             keep_above_ground();
@@ -1091,7 +1177,8 @@ void CameraController::zoom_toward(std::optional<Vec3> anchor, double log_factor
     }
     const double ground = ground_height(camera.lon, camera.lat);
     const double above = std::max(camera.height - ground, camera.min_height);
-    const double highest = camera.max_distance - gm::WGS84_A - ground;
+    // Beyond the largest distance (a camera placed there): no farther out
+    const double highest = std::max(camera.max_distance - gm::WGS84_A - ground, above);
     const double new_above =
         std::max(camera.min_height, std::min(highest, above * std::exp(-log_factor)));
     camera.height = ground + new_above;

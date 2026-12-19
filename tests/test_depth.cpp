@@ -17,9 +17,9 @@ TEST_CASE("depth slices: tests/cases/depth_slices.json") {
     const json document = cases::load("depth_slices");
     for (const json& c : document["cases"]) {
         const std::string name = c["name"].get<std::string>();
-        const auto slices = gd::plan_slices(cases::number(c["near"]), cases::number(c["ground_near"]),
-                                            cases::number(c["far"]), cases::number(c["max_ratio"]),
-                                            cases::number(c["slice_ratio"]));
+        const auto slices = gd::plan_slices(
+            cases::number(c["near"]), cases::number(c["ground_near"]), cases::number(c["far"]),
+            cases::number(c["max_ratio"]), c["mode"].get<int>());
         REQUIRE_MESSAGE(slices.size() == c["slices"].size(), name);
         for (std::size_t i = 0; i < slices.size(); ++i) {
             const double got[4] = {slices[i].near_plane, slices[i].far_plane, slices[i].cut_near,
@@ -36,7 +36,7 @@ TEST_CASE("depth slices meet and stay within the ratio") {
     const double inputs[4][3] = {
         {0.5, 1500.0, 430000.0}, {5.0, 2.0, 3.0e6}, {0.1, 0.5, 4000.0}, {2.0, 20000.0, 9.0e6}};
     for (const auto& in : inputs) {
-        const auto s = gd::plan_slices(in[0], in[1], in[2], 5000.0, 2500.0);
+        const auto s = gd::plan_slices(in[0], in[1], in[2], 5000.0, gd::DEPTH_RANGE);
         REQUIRE(s.size() == 2);
         const double split = s[0].cut_near;
         CHECK(s[1].cut_far == split);

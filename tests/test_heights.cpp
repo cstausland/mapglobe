@@ -2764,6 +2764,26 @@ TEST_CASE("on terrain: the ground under the cursor, the camera above it, picking
     scene.render(device);
     CHECK(camera.height == doctest::Approx(ground_here + camera.min_height));
 
+    // A pose placed from outside stays as given, under the ground too, until the user
+    // moves the camera; then it is lifted
+    {
+        const gcam::CameraState saved = camera.state();
+        const gm::Enu enu = gm::enu_axes(camera.lon, camera.lat);
+        const Vec3 below = gm::geodetic_point(camera.lon, camera.lat, ground_here - 50.0);
+        scene.set_camera_pose(below, enu.north, enu.up);
+        for (int k = 0; k < 3; ++k) {
+            scene.render(device);
+        }
+        CHECK(norm(camera.eye() - below) < 1e-6);
+        CHECK(scene.controller.placed);
+        CHECK(scene.key("Left", 0));
+        scene.render(device);
+        CHECK_FALSE(scene.controller.placed);
+        CHECK(camera.height ==
+              doctest::Approx(scene.ground_height(camera.lon, camera.lat) + camera.min_height));
+        camera.apply_state(saved);
+    }
+
     // Terrain off: the ellipsoid again, and the objects at their heights as given
     scene.heights.set_layer(nullptr, nullptr);
     scene.render(device);

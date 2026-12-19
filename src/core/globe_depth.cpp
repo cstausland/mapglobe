@@ -13,19 +13,55 @@ double frame_near(double ground_near, double nearest_object) {
     return std::max(std::min(ground_near, NEAR_FRACTION * nearest_object), MIN_NEAR);
 }
 
+double slice_ratio(int mode, double max_ratio, int count) {
+    return mode == DEPTH_RANGE ? max_ratio / std::max(count, 1) : max_ratio;
+}
+
+int slice_count(double near_plane, double far_plane, double max_ratio, int mode) {
+    const double ratio = far_plane / near_plane;
+    if (ratio <= max_ratio) {
+        return 1;
+    }
+    int count = 2;
+    while (count < MAX_SLICES && std::pow(slice_ratio(mode, max_ratio, count), count) < ratio) {
+        count += 1;
+    }
+    return count;
+}
+
 std::vector<SliceBounds> plan_slices(double near_plane, double ground_near, double far_plane,
-                                     double max_ratio, double slice_ratio) {
-    if (far_plane <= near_plane * max_ratio) {
+                                     double max_ratio, int mode) {
+    const int count = slice_count(near_plane, far_plane, max_ratio, mode);
+    if (count == 1) {
         return {{near_plane, far_plane, 0.0, NO_CUT}};
     }
-    double split = 0.0;
-    if (far_plane <= near_plane * slice_ratio * slice_ratio) {
-        split = std::min(std::max(ground_near, far_plane / slice_ratio), near_plane * slice_ratio);
-    } else {
-        split = std::sqrt(near_plane * far_plane);
+    if (count == 2) {
+        // At the ground's own near plane, where both slices keep within their ratio
+        const double each = slice_ratio(mode, max_ratio, 2);
+        const double split = std::min(std::max(ground_near, far_plane / each), near_plane * each);
+        return {{split / SLICE_MARGIN, far_plane, split, NO_CUT},
+                {near_plane, split * SLICE_MARGIN, 0.0, split}};
     }
-    return {{split / SLICE_MARGIN, far_plane, split, NO_CUT},
-            {near_plane, split * SLICE_MARGIN, 0.0, split}};
+    // Evenly in the logarithm of the distance
+    std::vector<SliceBounds> slices;
+    const double step = std::log(far_plane / near_plane) / count;
+    double cut_far = NO_CUT;
+    for (int k = count - 1; k >= 0; --k) {
+        const double cut_near = k == 0 ? 0.0 : near_plane * std::exp(step * k);
+        const double plane_near = k == 0 ? near_plane : cut_near / SLICE_MARGIN;
+        const double plane_far = k == count - 1 ? far_plane : cut_far * SLICE_MARGIN;
+        slices.push_back({plane_near, plane_far, cut_near, cut_far});
+        cut_far = cut_near;
+    }
+    return slices;
+}
+
+std::array<double, 2> slice_depth_range(int mode, int k, int count) {
+    if (mode != DEPTH_RANGE || count <= 1) {
+        return {0.0, 1.0};
+    }
+    const double n = count;
+    return {(n - 1.0 - k) / n, (n - k) / n};
 }
 
 DepthRange view_depths(std::span<const Vec3> centres, std::span<const double> radii, Vec3 eye,

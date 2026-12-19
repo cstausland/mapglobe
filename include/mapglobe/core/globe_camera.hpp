@@ -1,8 +1,9 @@
 // GlobeCamera: the camera and the Google Earth-style input.
 //
-// The camera is the eye form: lon, lat, height, heading (clockwise from north) and tilt
-// (0 = straight down, 90 = horizontal). The controller turns neutral input events
-// (pixels, buttons, modifiers, time in seconds) into camera changes.
+// The camera is the eye form: lon, lat, height, heading (clockwise from north), tilt
+// (0 = straight down, 90 = horizontal) and roll (0 for a level camera; only a pose given
+// from outside has one). The controller turns neutral input events (pixels, buttons,
+// modifiers, time in seconds) into camera changes.
 
 #pragma once
 
@@ -32,11 +33,17 @@ constexpr int MODE_LOOK = 3;
 constexpr int MODE_ZOOM = 4;
 
 /// The camera's field of view: the angle from the top of the view to its bottom, in degrees
-/// (the width follows from the view's shape). 40 by default; a scene takes 1 to 120
+/// (the width follows from the view's shape). 40 by default; a scene takes 0.01 to 120
 /// (GlobeScene::set_field_of_view).
 constexpr double DEFAULT_FIELD_OF_VIEW = 40.0;
-constexpr double MIN_FIELD_OF_VIEW = 1.0;
+constexpr double MIN_FIELD_OF_VIEW = 0.01;
 constexpr double MAX_FIELD_OF_VIEW = 120.0;
+
+/// How far from the Earth's centre the user may take the camera: 8 Earth radii by default,
+/// at most MAX_DISTANCE (GlobeScene::set_max_distance).
+constexpr double DEFAULT_MAX_DISTANCE = 8.0 * globe_math::WGS84_A;
+constexpr double MIN_MAX_DISTANCE = 2.0 * globe_math::WGS84_A;
+constexpr double MAX_DISTANCE = 1.0e10;
 
 constexpr double POLAR_START = 80.0; // latitude where panning lets the heading follow
 constexpr double POLAR_FULL = 88.0;  // latitude from where the heading follows fully
@@ -52,6 +59,17 @@ struct HeadingTilt {
 /// roll, if any, is dropped.
 HeadingTilt heading_tilt_in_frame(Vec3 forward, Vec3 cam_up, Vec3 east, Vec3 north, Vec3 up,
                                   double fallback_heading);
+
+struct HeadingTiltRoll {
+    double heading = 0.0;
+    double tilt = 0.0;
+    double roll = 0.0;
+};
+/// Heading, tilt and roll (degrees; the roll lowers the right side) of a camera with unit
+/// axes forward/cam_up in a local frame, so that GlobeCamera::axes gives them back. Looking
+/// straight down or up, heading and roll are one turn: it is all heading.
+HeadingTiltRoll heading_tilt_roll_in_frame(Vec3 forward, Vec3 cam_up, Vec3 east, Vec3 north,
+                                           Vec3 up, double fallback_heading);
 
 /// The "LookAt" form: a target point, heading and tilt seen from it, and a range.
 struct LookAt {
@@ -80,6 +98,7 @@ struct CameraState {
     double height = 0.0;
     double heading = 0.0;
     double tilt = 0.0;
+    double roll = 0.0;
 };
 
 struct Axes {
@@ -111,21 +130,27 @@ public:
     double height = 16000000.0;
     double heading = 0.0;
     double tilt = 0.0;
+    double roll = 0.0;                    // degrees, the right side lowered
     double fov_y = DEFAULT_FIELD_OF_VIEW; // vertical, degrees
     double view_width = 800.0; // logical pixels
     double view_height = 600.0;
     double pixel_ratio = 1.0;
     double min_height = 3.0;                                 // metres above the ground
-    double max_distance = 8.0 * globe_math::WGS84_A;          // from the Earth's centre
+    double max_distance = DEFAULT_MAX_DISTANCE;              // from the Earth's centre
 
     void set_viewport(double width, double height_px, double ratio);
     double aspect() const;
     double tan_half_fov() const;
     Vec3 eye() const;
-    /// forward, cam_up, right unit vectors in ECEF.
+    /// forward, cam_up, right unit vectors in ECEF (turned by the roll).
     Axes axes() const;
     /// Set the camera from ECEF vectors. Roll is dropped (Google Earth has none).
     void set_pose(Vec3 eye_point, Vec3 forward, Vec3 cam_up, bool keep_height);
+    /// Set the camera to a pose given from outside, with its roll: the eye in ECEF, forward
+    /// and cam_up unit ECEF vectors square to each other.
+    void set_pose_with_roll(Vec3 eye_point, Vec3 forward, Vec3 cam_up);
+    /// The camera's pose: the eye, forward and cam_up in ECEF.
+    Pose pose() const;
     /// world -> view rotation (rows: right, up, back). The eye is the origin.
     Mat3 view_rotation() const;
     /// Near and far planes for the ground. nearest_ground: how near the
@@ -145,7 +170,8 @@ public:
     /// The LookAt form of this camera around an ECEF target it looks at.
     LookAt look_at(Vec3 target) const;
     CameraState state() const;
-    /// Applies a state, normalised: lon wrapped, lat and tilt clamped, heading in 0..360.
+    /// Applies a state, normalised: lon wrapped, lat and tilt clamped, heading in 0..360,
+    /// roll in -180..180.
     void apply_state(const CameraState& s);
 };
 
@@ -219,6 +245,12 @@ public:
     CameraListener* listener;
     bool double_click_zoom = true;
     bool inertia_enabled = true;
+    /// Off: the mouse, the wheel and the keys leave the camera to the application (clicks,
+    /// double clicks and the context menu still come).
+    bool input_enabled = true;
+    /// The camera stands where a pose from outside put it (GlobeScene::set_camera_pose): it
+    /// is not lifted above the ground until the user or a call moves it.
+    bool placed = false;
     bool keep_north = false; // see shift_view: trackball (false) or north-up
     double max_orbit_tilt = 88.0;
     int mode = MODE_NONE;
@@ -322,9 +354,12 @@ public:
     bool eye_allowed(Vec3 eye) const;
     void keep_globe_in_view();
     void zoom_toward(std::optional<Vec3> anchor, double log_factor, double x, double y);
-    /// With terrain: keeps the eye min_height above the ground under it, lifting it. Returns
-    /// true when it moved.
+    /// With terrain: keeps the eye min_height above the ground under it, lifting it, unless
+    /// it is placed. Returns true when it moved.
     bool keep_above_ground();
+    /// The user moves the camera: a roll is dropped (the view keeps its direction), and it
+    /// is no longer placed.
+    void take_camera();
 
     /// The listener's ground under a pixel, and at the centre of the view.
     std::optional<Vec3> ground_point(double x, double y) const;

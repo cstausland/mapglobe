@@ -384,9 +384,23 @@ public:
     /// degrees (40 by default); the width follows from the view's shape. The camera stays
     /// where it is: a smaller angle magnifies, a larger one shows more round the same
     /// middle. A setting for the application to keep, not part of the view state (throws
-    /// std::invalid_argument outside 1 to 120).
+    /// std::invalid_argument outside 0.01 to 120).
     void set_field_of_view(double degrees);
     double field_of_view() const;
+    /// The camera placed from outside, with a roll, anywhere (GlobeScene::set_camera_pose):
+    /// the eye, forward and up in ECEF.
+    void set_camera_pose(Vec3 eye, Vec3 forward, Vec3 up);
+    globe_camera::Pose camera_pose() const;
+    /// Off: the mouse, the wheel and the keys leave the camera to the application
+    /// (GlobeScene::set_camera_input).
+    void set_camera_input(bool on);
+    bool camera_input() const;
+    /// How far from the Earth's centre the user may take the camera (GlobeScene).
+    void set_max_distance(double metres);
+    double max_distance() const;
+    /// The stars' J2000 -> ECEF rotation, the application's, or nothing for MapGlobe's own
+    /// (GlobeScene::set_star_rotation).
+    void set_star_rotation(std::optional<Mat3> j2000_to_ecef);
     /// The stars behind the globe, off by default: the bundled catalogue (or the one given
     /// to set_star_catalogue), drawn where the sky is dark, everywhere with the sky off.
     /// brightness: 1 as their magnitudes say, more to show fainter ones; nothing keeps it

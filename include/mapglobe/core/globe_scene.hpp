@@ -135,6 +135,7 @@ struct ViewState {
     std::optional<double> height;
     std::optional<double> heading;
     std::optional<double> tilt;
+    std::optional<double> roll; // not given: 0, a level camera
     std::optional<bool> lit;
 };
 
@@ -227,6 +228,7 @@ public:
     bool show_tile_edges = false;
     globe_device::Rgba space_colour = {0.0, 0.0, 0.0, 1.0};
     bool sky_on = true;
+    std::optional<Mat3> star_rotation_; // set_star_rotation's
     globe_device::Rgba sky_zenith = {0.20, 0.40, 0.75, 1.0};
     globe_device::Rgba sky_horizon = {0.72, 0.83, 0.94, 1.0};
     double sky_height_scale = 1.0;
@@ -495,10 +497,37 @@ public:
     /// where it is: a smaller angle magnifies, a larger one shows more round the same
     /// middle. It is a setting, not part of the view: view_state and apply_view_state leave
     /// it alone, and ranges (fly_to's, follow_object's) stay distances. Throws
-    /// std::invalid_argument outside 1 to 120 (globe_camera::MIN_FIELD_OF_VIEW,
+    /// std::invalid_argument outside 0.01 to 120 (globe_camera::MIN_FIELD_OF_VIEW,
     /// MAX_FIELD_OF_VIEW), and keeps the angle it had.
     void set_field_of_view(double degrees);
     double field_of_view() const;
+    /// Place the camera from outside: the eye (ECEF metres) looking along forward, with up
+    /// the picture's up (ECEF; made square to forward, so it need only not lie along it).
+    /// It may roll, look anywhere, and stand anywhere: inside the distance limit or beyond
+    /// it, below the ground or not. It jumps, and ends a flight, inertia and following;
+    /// the pose is kept as given (not lifted above the ground as terrain comes) until the
+    /// mouse, the keys or a call move the camera, and the first such move drops the roll.
+    /// Throws std::invalid_argument for values that are not numbers, a forward of no
+    /// length, or an up along it, and leaves the camera as it was.
+    void set_camera_pose(Vec3 eye, Vec3 forward, Vec3 up);
+    /// The camera's pose: the eye, forward and up in ECEF (forward and up unit vectors).
+    globe_camera::Pose camera_pose() const;
+    /// On (the default), the mouse, the wheel and the keys move the camera; off, they leave
+    /// it to the application, and clicks, double clicks, hovering and the context menu still
+    /// come.
+    void set_camera_input(bool on);
+    bool camera_input() const;
+    /// How far from the Earth's centre the user may take the camera, in metres: 8 Earth
+    /// radii by default, from 2 Earth radii to 1e10 m (globe_camera::MAX_DISTANCE; throws
+    /// std::invalid_argument outside). A camera beyond it stays where it is.
+    void set_max_distance(double metres);
+    double max_distance() const;
+    /// The rotation from J2000 directions to ECEF the stars are drawn with: an application's
+    /// own for the time (with nutation and the rest; MapGlobe's leaves them out), or
+    /// nothing for MapGlobe's own (precession and the sidereal time, globe_stars). Throws
+    /// std::invalid_argument for a matrix that is not a rotation (within 1e-6).
+    void set_star_rotation(std::optional<Mat3> j2000_to_ecef);
+    const std::optional<Mat3>& star_rotation() const { return star_rotation_; }
     /// The sun's direction (ECEF) for the next frame: for the time, or following the
     /// camera.
     Vec3 sun_direction() const;

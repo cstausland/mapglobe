@@ -959,6 +959,34 @@ double GlobeView::field_of_view() const {
     return scene_->field_of_view();
 }
 
+void GlobeView::set_camera_pose(Vec3 eye, Vec3 forward, Vec3 up) {
+    scene_->set_camera_pose(eye, forward, up);
+}
+
+globe_camera::Pose GlobeView::camera_pose() const {
+    return scene_->camera_pose();
+}
+
+void GlobeView::set_camera_input(bool on) {
+    scene_->set_camera_input(on);
+}
+
+bool GlobeView::camera_input() const {
+    return scene_->camera_input();
+}
+
+void GlobeView::set_max_distance(double metres) {
+    scene_->set_max_distance(metres);
+}
+
+double GlobeView::max_distance() const {
+    return scene_->max_distance();
+}
+
+void GlobeView::set_star_rotation(std::optional<Mat3> j2000_to_ecef) {
+    scene_->set_star_rotation(j2000_to_ecef);
+}
+
 globe_stars::Catalogue bundled_star_catalogue() {
     QFile file(DATA_DIR + QStringLiteral("/bsc5_stars.csv"));
     if (!file.open(QIODevice::ReadOnly)) {

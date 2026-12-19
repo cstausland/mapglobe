@@ -7,7 +7,9 @@
 
 #include <mapglobe/core/globe_camera.hpp>
 #include <mapglobe/core/globe_device.hpp>
+#include <mapglobe/core/globe_math.hpp>
 #include <mapglobe/core/globe_tiles.hpp>
+#include <mapglobe/core/vec.hpp>
 
 #include <doctest/doctest.h>
 
@@ -319,6 +321,16 @@ TEST_CASE("tiles: a narrower field of view draws finer tiles") {
     CHECK(deepest(10.0) == at_40 + 2);
     CHECK(deepest(90.0) < at_40);
     CHECK(deepest(40.0) == at_40);
+
+    // From the Moon's distance at 0.01 degrees, a pixel is 110 m (at 40 degrees from
+    // 20 km, 24 m): two levels coarser, not the whole Earth's
+    const mapglobe::Vec3 target = mapglobe::globe_math::geodetic_point(10.7, 59.9, 0.0);
+    const mapglobe::Vec3 eye = mapglobe::globe_math::geodetic_point(10.7, 30.0, 3.8e8);
+    camera.set_pose_with_roll(eye, (target - eye) / norm(target - eye),
+                              mapglobe::globe_math::enu_axes(10.7, 59.9).north);
+    const int from_the_moon = deepest(0.01);
+    CHECK(from_the_moon >= at_40 - 3);
+    CHECK(from_the_moon <= at_40 - 1);
 }
 
 TEST_CASE("tiles: the fill and caps under a Mercator layer") {

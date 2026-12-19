@@ -120,6 +120,9 @@ py::dict view_state_dict(const gs::SavedView& v) {
     d["height"] = v.camera.height;
     d["heading"] = v.camera.heading;
     d["tilt"] = v.camera.tilt;
+    if (v.camera.roll != 0.0) {
+        d["roll"] = v.camera.roll; // only a camera placed from outside has one
+    }
     d["lit"] = v.lit;
     return d;
 }
@@ -136,6 +139,7 @@ gs::ViewState view_state_of(const py::dict& d) {
     field("height", state.height);
     field("heading", state.heading);
     field("tilt", state.tilt);
+    field("roll", state.roll);
     if (d.contains("lit")) {
         state.lit = py::bool_(d["lit"]);
     }
@@ -441,6 +445,47 @@ PYBIND11_MODULE(_qt, m) {
         .def("vertical_exaggeration", &mq::GlobeView::vertical_exaggeration)
         .def("set_field_of_view", &mq::GlobeView::set_field_of_view)
         .def("field_of_view", &mq::GlobeView::field_of_view)
+        .def(
+            "set_camera_pose",
+            [](mq::GlobeView& v, std::array<double, 3> eye, std::array<double, 3> forward,
+               std::array<double, 3> up) {
+                v.set_camera_pose({eye[0], eye[1], eye[2]}, {forward[0], forward[1], forward[2]},
+                                  {up[0], up[1], up[2]});
+            },
+            py::arg("eye"), py::arg("forward"), py::arg("up"))
+        .def("camera_pose",
+             [](const mq::GlobeView& v) {
+                 const auto pose = v.camera_pose();
+                 const auto t = [](mapglobe::Vec3 p) {
+                     return py::make_tuple(p.x, p.y, p.z);
+                 };
+                 py::dict d;
+                 d["eye"] = t(pose.eye);
+                 d["forward"] = t(pose.forward);
+                 d["up"] = t(pose.cam_up);
+                 return d;
+             })
+        .def("set_camera_input", &mq::GlobeView::set_camera_input)
+        .def("camera_input", &mq::GlobeView::camera_input)
+        .def("set_max_distance", &mq::GlobeView::set_max_distance)
+        .def("max_distance", &mq::GlobeView::max_distance)
+        .def(
+            "set_star_rotation",
+            [](mq::GlobeView& v, std::optional<std::array<std::array<double, 3>, 3>> rows) {
+                if (!rows) {
+                    v.set_star_rotation(std::nullopt);
+                    return;
+                }
+                mapglobe::Mat3 m;
+                for (int r = 0; r < 3; ++r) {
+                    for (int c = 0; c < 3; ++c) {
+                        m.m[r][c] =
+                            (*rows)[static_cast<std::size_t>(r)][static_cast<std::size_t>(c)];
+                    }
+                }
+                v.set_star_rotation(m);
+            },
+            py::arg("j2000_to_ecef"))
         .def("set_double_click_zoom", &mq::GlobeView::set_double_click_zoom)
         .def("set_inertia", &mq::GlobeView::set_inertia)
         .def("set_keep_north", &mq::GlobeView::set_keep_north)

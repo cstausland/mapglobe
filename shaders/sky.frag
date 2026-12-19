@@ -42,6 +42,8 @@ layout(std140, binding = 0) uniform Frame {
 const vec3 INVERSE_RADII = vec3(1.0 / 6378137.0, 1.0 / 6378137.0, 1.0 / 6356752.314245);
 const float MEAN_RADIUS = 6371000.0;
 const float MIN_GLOW_PIXELS = 4.0;
+// From this height up the sky finds the horizon with atan2 (above_horizon)
+const float FAR_SKY_HEIGHT = 4.0e7;
 const int SKY_STEPS = 32;
 // The sun's disc: its light (through the air) times this becomes its colour as the sky's
 // does; it saturates to white by day and is orange near the horizon. At least this many
@@ -57,6 +59,20 @@ vec3 to_linear(vec3 c)
 vec3 to_srgb(vec3 c)
 {
     return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+
+// The ray's angle above the visible horizon (radians), in the ellipsoid's scaled space
+// (unit vectors). Far out the horizon is near straight down, where asin loses it in float32:
+// there, the ray's angle from straight down less the horizon's, with atan2. Nearer, asin's
+// form, as the flat look has always been drawn (the two agree there).
+float above_horizon(vec3 direction, vec3 up, float height, float horizon_distance)
+{
+    if (height > FAR_SKY_HEIGHT) {
+        float from_nadir = atan(length(cross(direction, up)), -dot(direction, up));
+        return from_nadir - atan(MEAN_RADIUS, horizon_distance);
+    }
+    float dip = atan(horizon_distance, MEAN_RADIUS);      // the horizon, below level
+    return asin(clamp(dot(direction, up), -1.0, 1.0)) + dip;
 }
 
 // The lit look: how much of the day's sky there is along this ray
@@ -81,8 +97,7 @@ vec3 sky_through_air(vec3 eye, vec3 ray, float pixel)
     // The sun's disc, where the ray leaves the air (the globe is drawn over the rest).
     vec3 p = eye * TO_SPHERE;
     float b = dot(p, view);
-    float r = length(p);
-    bool ground = b < 0.0 && b * b - (r - AIR_BOTTOM) * (r + AIR_BOTTOM) >= 0.0;
+    bool ground = b < 0.0 && length(p - view * b) <= AIR_BOTTOM;   // (b * b - r * r: lost)
     if (!ground) {
         vec3 direction = normalize(ray);
         float angle = atan(length(cross(direction, frame.sun_direction.xyz)),
@@ -105,8 +120,7 @@ void main()
     vec3 direction = normalize(ray * INVERSE_RADII);
     float height = max(frame.eye_high.w, 0.0);
     float horizon_distance = sqrt(height * (2.0 * MEAN_RADIUS + height));
-    float dip = atan(horizon_distance, MEAN_RADIUS);      // the horizon, below level
-    float elevation = asin(clamp(dot(direction, up), -1.0, 1.0)) + dip;
+    float elevation = above_horizon(direction, up, height, horizon_distance);
     // At least a few pixels wide, so the limb is soft even seen from far away.
     float pixel = 2.0 * frame.camera.y / frame.viewport.y;    // radians per device pixel
     if (frame.light.x > 0.5 && frame.light.z > 0.5) {

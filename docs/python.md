@@ -109,8 +109,12 @@ For many objects, `set_object_poses(ids, lons, lats, alts, headings, pitches, ro
 `contextMenuRequested`, `pointClicked`, `pointHovered`, `handleDragged`,
 `handleReleased`, `handleClicked`, `rulerChanged` and more. Its methods are those of
 [the guide](guide.md): layers, objects and moving them, handles and the ruler, the camera
-(`fly_to`, `zoom_to_bbox`, `view_state`, `follow_object`, `set_field_of_view`), the lit
-look, the stars, terrain, and `save_image`.
+(`fly_to`, `zoom_to_bbox`, `view_state`, `follow_object`, `set_field_of_view`, and
+`set_camera_pose`, `set_camera_input`, `set_max_distance` and `set_star_rotation` for a
+camera the application places), the lit look, the stars, terrain, and `save_image`.
+`set_camera_pose(eye, forward, up)` takes three (x, y, z) sequences in ECEF metres, and
+`camera_pose()` gives a dict of them; `set_star_rotation` takes a 3 × 3 nested list or
+array, or `None`.
 
 The terrain: `set_terrain(True)` takes the heights from the bundled `heights.json` (AWS's
 Terrarium tiles, downloaded as needed), or from the sources given to

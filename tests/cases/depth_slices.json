@@ -1,35 +1,40 @@
 {
- "description": "GlobeDepth.plan_slices: near, ground near, far, the largest ratio of one slice with the whole depth range, the ratio of each of two slices; the slices expected, far first, as [near, far, cut near, cut far]. 1e30 is no cut. The two projections reach a factor of 1.01 (SLICE_MARGIN) past the split.",
+ "description": "GlobeDepth.plan_slices: near, ground near, far, the largest ratio of one slice with the whole depth range, the mode (0: a depth clear between the slices, each with the whole range; 1: the slices share the range); the slices expected, far first, as [near, far, cut near, cut far]. 1e30 is no cut. The two projections reach a factor of 1.01 (SLICE_MARGIN) past the split.",
  "cases": [
   {
    "name": "within the ratio: one slice",
-   "near": 5.0, "ground_near": 5.0, "far": 20000.0, "max_ratio": 5000.0, "slice_ratio": 2500.0,
+   "near": 5.0, "ground_near": 5.0, "far": 20000.0, "max_ratio": 5000.0, "mode": 1,
    "slices": [[5.0, 20000.0, 0.0, 1e30]]
   },
   {
    "name": "an object 10 m under a camera at 3 km: split at the ground's near plane",
-   "near": 5.0, "ground_near": 1500.0, "far": 430000.0, "max_ratio": 5000.0, "slice_ratio": 2500.0,
+   "near": 5.0, "ground_near": 1500.0, "far": 430000.0, "max_ratio": 5000.0, "mode": 1,
    "slices": [[1485.1485148514852, 430000.0, 1500.0, 1e30], [5.0, 1515.0, 0.0, 1500.0]]
   },
   {
    "name": "an object 1 m under it: the near slice can only reach 2500 x 0.5 m",
-   "near": 0.5, "ground_near": 1500.0, "far": 430000.0, "max_ratio": 5000.0, "slice_ratio": 2500.0,
+   "near": 0.5, "ground_near": 1500.0, "far": 430000.0, "max_ratio": 5000.0, "mode": 1,
    "slices": [[1237.6237623762377, 430000.0, 1250.0, 1e30], [0.5, 1262.5, 0.0, 1250.0]]
   },
   {
    "name": "the same with a depth clear: each slice has the whole range",
-   "near": 0.5, "ground_near": 1500.0, "far": 430000.0, "max_ratio": 5000.0, "slice_ratio": 5000.0,
+   "near": 0.5, "ground_near": 1500.0, "far": 430000.0, "max_ratio": 5000.0, "mode": 0,
    "slices": [[1485.1485148514852, 430000.0, 1500.0, 1e30], [0.5, 1515.0, 0.0, 1500.0]]
   },
   {
    "name": "a camera 1 m above the sea, ground only: the split moves out to far / 2500",
-   "near": 0.5, "ground_near": 0.5, "far": 4023.0, "max_ratio": 5000.0, "slice_ratio": 2500.0,
+   "near": 0.5, "ground_near": 0.5, "far": 4023.0, "max_ratio": 5000.0, "mode": 1,
    "slices": [[1.5932673267326733, 4023.0, 1.6092, 1e30], [0.5, 1.625292, 0.0, 1.6092]]
   },
   {
-   "name": "no split keeps both within the ratio: the geometric mean",
-   "near": 0.1, "ground_near": 0.1, "far": 1000000.0, "max_ratio": 5000.0, "slice_ratio": 2500.0,
-   "slices": [[313.09679803647325, 1000000.0, 316.22776601683796, 1e30], [0.1, 319.39004367700634, 0.0, 316.22776601683796]]
+   "name": "two cannot keep within the ratio: three, evenly in the logarithm",
+   "near": 0.1, "ground_near": 0.1, "far": 1000000.0, "max_ratio": 5000.0, "mode": 1,
+   "slices": [[4595.632508527508, 1000000.0, 4641.588833612784, 1e30], [21.331036534969158, 4688.0047219489115, 21.54434690031885, 4641.588833612784], [0.1, 21.759790369322037, 0.0, 21.54434690031885]]
+  },
+  {
+   "name": "the same with a depth clear: two hold it",
+   "near": 0.1, "ground_near": 0.1, "far": 1000000.0, "max_ratio": 5000.0, "mode": 0,
+   "slices": [[198.01980198019803, 1000000.0, 200.0, 1e30], [0.1, 202.0, 0.0, 200.0]]
   }
  ]
 }

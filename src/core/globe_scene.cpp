@@ -1265,7 +1265,7 @@ double GlobeScene::vertical_exaggeration() const {
 void GlobeScene::set_field_of_view(double degrees) {
     if (!(degrees >= globe_camera::MIN_FIELD_OF_VIEW &&
           degrees <= globe_camera::MAX_FIELD_OF_VIEW)) {
-        throw std::invalid_argument("the field of view must be from 1 to 120 degrees");
+        throw std::invalid_argument("the field of view must be from 0.01 to 120 degrees");
     }
     if (degrees == camera.fov_y) {
         return;
@@ -1277,6 +1277,86 @@ void GlobeScene::set_field_of_view(double degrees) {
 
 double GlobeScene::field_of_view() const {
     return camera.fov_y;
+}
+
+void GlobeScene::set_camera_pose(Vec3 eye, Vec3 forward, Vec3 up) {
+    const auto finite = [](Vec3 v) {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    };
+    if (!finite(eye) || !finite(forward) || !finite(up)) {
+        throw std::invalid_argument("a camera pose's values must be numbers");
+    }
+    const double length = norm(forward);
+    if (!(length > 0.0)) {
+        throw std::invalid_argument("a camera pose's forward must have a length");
+    }
+    const Vec3 f = forward / length;
+    const Vec3 square = up - f * dot(f, up);
+    const double up_length = norm(square);
+    if (!(up_length > 1e-9 * norm(up))) {
+        throw std::invalid_argument("a camera pose's up must not lie along its forward");
+    }
+    controller.stop_animations();
+    stop_following();
+    controller.mode = globe_camera::MODE_NONE; // a drag ends
+    camera.set_pose_with_roll(eye, f, square / up_length);
+    controller.placed = true;
+    update_cursor();
+    host.request_redraw();
+    listener->view_changed();
+}
+
+globe_camera::Pose GlobeScene::camera_pose() const {
+    return camera.pose();
+}
+
+void GlobeScene::set_camera_input(bool on) {
+    controller.input_enabled = on;
+    if (!on) {
+        // The user's own motion ends: a drag, inertia, the wheel's zoom (a flight or the
+        // following the application started goes on)
+        controller.mode = globe_camera::MODE_NONE;
+        controller.inertia_axis.reset();
+        controller.wheel_remaining = 0.0;
+    }
+}
+
+bool GlobeScene::camera_input() const {
+    return controller.input_enabled;
+}
+
+void GlobeScene::set_max_distance(double metres) {
+    if (!(metres >= globe_camera::MIN_MAX_DISTANCE && metres <= globe_camera::MAX_DISTANCE)) {
+        throw std::invalid_argument("the largest distance must be from 2 Earth radii to 1e10 m");
+    }
+    camera.max_distance = metres;
+}
+
+double GlobeScene::max_distance() const {
+    return camera.max_distance;
+}
+
+void GlobeScene::set_star_rotation(std::optional<Mat3> j2000_to_ecef) {
+    if (j2000_to_ecef) {
+        const Mat3& m = *j2000_to_ecef;
+        const Mat3 product = transpose(m) * m;
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                if (!std::isfinite(m.m[r][c]) ||
+                    std::abs(product.m[r][c] - (r == c ? 1.0 : 0.0)) > 1e-6) {
+                    throw std::invalid_argument("the stars' rotation must be a rotation matrix");
+                }
+            }
+        }
+        const double det = m.m[0][0] * (m.m[1][1] * m.m[2][2] - m.m[1][2] * m.m[2][1]) -
+                           m.m[0][1] * (m.m[1][0] * m.m[2][2] - m.m[1][2] * m.m[2][0]) +
+                           m.m[0][2] * (m.m[1][0] * m.m[2][1] - m.m[1][1] * m.m[2][0]);
+        if (det < 0.0) {
+            throw std::invalid_argument("the stars' rotation must be a rotation matrix");
+        }
+    }
+    star_rotation_ = j2000_to_ecef;
+    host.request_redraw();
 }
 
 void GlobeScene::set_night_brightness(double brightness) {
@@ -1345,7 +1425,7 @@ double GlobeScene::view_time() const {
 
 gd::Row GlobeScene::star_row(const gd::DepthSlice& slice) const {
     // to_ecef and the projection, column-major; then brightness and the sky on.
-    const Mat3 to_ecef = globe_stars::j2000_to_ecef(view_time());
+    const Mat3 to_ecef = star_rotation_ ? *star_rotation_ : globe_stars::j2000_to_ecef(view_time());
     gd::Row row{};
     for (int c = 0; c < 3; ++c) {
         for (int r = 0; r < 3; ++r) {
@@ -1458,7 +1538,9 @@ void GlobeScene::apply_view_state(const ViewState& state) {
     s.height = state.height.value_or(camera.height);
     s.heading = state.heading.value_or(camera.heading);
     s.tilt = state.tilt.value_or(camera.tilt);
+    s.roll = state.roll.value_or(0.0); // a view is level unless it says otherwise
     camera.apply_state(s);
+    controller.placed = false;
     if (state.lit) {
         light.lit = *state.lit;
     }
@@ -1666,23 +1748,16 @@ std::vector<gd::DepthSlice> GlobeScene::make_slices(const gd::DeviceCapabilities
                                                     double near_plane, double ground_near,
                                                     double far_plane) const {
     const std::vector<gdepth::SliceBounds> bounds =
-        gdepth::plan_slices(near_plane, ground_near, far_plane, max_depth_ratio,
-                            gdepth::split_ratio(depth_mode, max_depth_ratio));
+        gdepth::plan_slices(near_plane, ground_near, far_plane, max_depth_ratio, depth_mode);
     std::vector<gd::DepthSlice> slices;
     for (std::size_t k = 0; k < bounds.size(); ++k) {
         const gdepth::SliceBounds& b = bounds[k];
         const Mat4 projection =
             caps.clip_correction * camera.projection_gl(b.near_plane, b.far_plane);
-        std::array<double, 2> depth_range = {0.0, 1.0};
-        bool clear_depth = false;
-        if (bounds.size() > 1) {
-            if (depth_mode == gdepth::DEPTH_RANGE) {
-                depth_range =
-                    k == 0 ? std::array<double, 2>{0.5, 1.0} : std::array<double, 2>{0.0, 0.5};
-            } else {
-                clear_depth = k > 0;
-            }
-        }
+        const int count = static_cast<int>(bounds.size());
+        const std::array<double, 2> depth_range =
+            gdepth::slice_depth_range(depth_mode, static_cast<int>(k), count);
+        const bool clear_depth = depth_mode != gdepth::DEPTH_RANGE && k > 0;
         slices.emplace_back(b.near_plane, b.far_plane, b.cut_near, b.cut_far, projection,
                             depth_range, clear_depth);
     }
