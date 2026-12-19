@@ -109,6 +109,13 @@ public:
     long long downloads_started() const { return downloads_started_; }
     bool stopped() const { return stopped_; }
 
+    // The Host's own image requests are a scene's, which a QtHost answers; the loader (the
+    // Host of height layers) leaves them as the Host does.
+    using globe_device::Host::fetch_image;
+    using globe_device::Host::fetch_tile;
+    using globe_device::Host::read_image;
+    using globe_device::Host::read_tile;
+
     // Loads for a client (a QtHost): the answer comes to `done` on the GUI thread, once,
     // unless cancel(client) comes first. Loads with the same key while one is under way
     // wait for it.
