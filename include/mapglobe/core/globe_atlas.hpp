@@ -8,6 +8,10 @@
 //   texture each, uploaded region by region.
 // - Images are counted by the sets that use them. When the pages are full, the atlas
 //   starts again with only the images still in use; `version` tells the sets to look again.
+// - Images the application gives (overlays) keep their pixels. One given anew at the same
+//   size is written into its place (`replace`: a sensor's frame at each tick fills
+//   nothing); one that nothing uses is forgotten at once, its place empty until the atlas
+//   starts again.
 
 #pragma once
 
@@ -128,9 +132,16 @@ public:
 
     /// A set starts using an image: ask for it if it is new.
     std::shared_ptr<AtlasImage> use(const AtlasKey& key);
-    /// An image the application gives, with its pixels: placed at once.
+    /// An image the application gives, with its pixels: placed at once, the atlas started
+    /// again when the pages are full. Returns it (STATE_FAILED where it cannot fit at all).
     std::shared_ptr<AtlasImage> give(const AtlasKey& key, int width, int height,
                                      std::span<const std::uint8_t> rgba);
+    /// A given image's pixels anew at the same size, written into its place (an upload not
+    /// yet made there is dropped). False when it has no place of that size: give it anew.
+    bool replace(const AtlasKey& key, int width, int height, std::span<const std::uint8_t> rgba);
+    /// A set stops using an image. A given image that nothing uses is forgotten with its
+    /// pixels and its upload not yet made; its place stays empty until the atlas starts
+    /// again.
     void release(const AtlasKey& key);
     /// The image of a key, or nullptr.
     std::shared_ptr<AtlasImage> find(const AtlasKey& key) const;
@@ -165,7 +176,10 @@ private:
     std::map<AtlasKey, std::shared_ptr<AtlasImage>> by_key_;
 
     std::shared_ptr<AtlasImage> add_image(const AtlasKey& key);
-    void place_given(AtlasImage& image);
+    /// False when there is no room.
+    bool place_given(AtlasImage& image);
+    /// Drop the uploads not yet made into an image's place.
+    void drop_uploads(const AtlasImage& image);
     static void put(AtlasImage& image, int page, int x, int y, int width, int height);
 };
 

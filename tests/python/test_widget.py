@@ -125,6 +125,18 @@ class WidgetChecks:
         self.globe.remove_overlay("legend")
         image = self.settle()
         self.assertNotEqual(image.pixelColor(5, 5).name(), "#ff0000")
+        # Given anew at each frame, as a sensor's frame: the latest drawn every time (four
+        # atlas pages hold 48 of these; each took a new place before)
+        offscreen = cpp_impl.OffscreenGlobe(160, 120, 1.0)
+        self.assertTrue(offscreen.is_valid(), offscreen.error())
+        frame = QImage(600, 500, QImage.Format.Format_ARGB32_Premultiplied)
+        for tick in range(100):
+            colour = (255, 0, 0) if tick % 2 else (0, 0, 255)
+            frame.fill(QColor(*colour))
+            offscreen.set_overlay("camera", frame, "top-left", 0.0)
+            rgba, _ = offscreen.render(False)
+            self.assertEqual(tuple(int(c) for c in rgba[5, 5, :3]), colour, f"tick {tick}")
+        offscreen.shutdown()
 
     # ------------------------------------------------------------- the view
 

@@ -1130,6 +1130,13 @@ void GlobeScene::set_overlay(const std::string& name, int width, int height,
     }
     const auto old = overlays.find(name);
     if (old != overlays.end()) {
+        if (atlas.replace(old->second.key, width, height, rgba)) {
+            // The same size: written into its place
+            old->second.corner = corner;
+            old->second.margin = margin;
+            host.request_redraw();
+            return;
+        }
         atlas.release(old->second.key);
     }
     overlay_serial += 1;

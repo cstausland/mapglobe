@@ -62,28 +62,76 @@ std::shared_ptr<AtlasImage> Atlas::give(const AtlasKey& key, int width, int heig
     image->refs += 1;
     image->pixels = std::make_shared<const Pixels>(
         Pixels{width, height, std::vector<std::uint8_t>(rgba.begin(), rgba.end())});
-    place_given(*image);
+    if (!place_given(*image) && width + GAP <= ATLAS_PAGE_SIZE && height + GAP <= ATLAS_PAGE_SIZE) {
+        // The pages are full: start again with the images in use, this one among them (one
+        // larger than a page fits nowhere, and starts nothing again)
+        start_again();
+        return find(key);
+    }
     return image;
 }
 
-void Atlas::place_given(AtlasImage& image) {
-    const Pixels& p = *image.pixels;
-    if (place(image, p.width, p.height)) {
-        auto bytes =
-            std::shared_ptr<const std::vector<std::uint8_t>>(image.pixels, &image.pixels->rgba);
-        pages[static_cast<std::size_t>(image.page)].uploads.push_back(
-            {image.x, image.y, p.width, p.height, std::move(bytes)});
-        image.state = STATE_READY;
-        version += 1;
-    } else {
-        image.state = STATE_FAILED;
+bool Atlas::replace(const AtlasKey& key, int width, int height,
+                    std::span<const std::uint8_t> rgba) {
+    const std::shared_ptr<AtlasImage> image = find(key);
+    if (!image || !image->pixels || image->state != STATE_READY || image->page < 0 ||
+        image->width != width || image->height != height) {
+        return false;
     }
+    // Uploads not yet made there are covered whole: dropped, so that images given while
+    // nothing is drawn (a hidden window) do not pile up
+    drop_uploads(*image);
+    image->pixels = std::make_shared<const Pixels>(
+        Pixels{width, height, std::vector<std::uint8_t>(rgba.begin(), rgba.end())});
+    auto bytes =
+        std::shared_ptr<const std::vector<std::uint8_t>>(image->pixels, &image->pixels->rgba);
+    pages[static_cast<std::size_t>(image->page)].uploads.push_back(
+        {image->x, image->y, width, height, std::move(bytes)});
+    return true;
+}
+
+bool Atlas::place_given(AtlasImage& image) {
+    const Pixels& p = *image.pixels;
+    if (!place(image, p.width, p.height)) {
+        image.state = STATE_FAILED;
+        return false;
+    }
+    auto bytes =
+        std::shared_ptr<const std::vector<std::uint8_t>>(image.pixels, &image.pixels->rgba);
+    pages[static_cast<std::size_t>(image.page)].uploads.push_back(
+        {image.x, image.y, p.width, p.height, std::move(bytes)});
+    image.state = STATE_READY;
+    version += 1;
+    return true;
+}
+
+void Atlas::drop_uploads(const AtlasImage& image) {
+    if (image.page < 0 || image.page >= static_cast<int>(pages.size())) {
+        return;
+    }
+    // Images do not overlap: an upload of the same rectangle is this image's
+    std::erase_if(pages[static_cast<std::size_t>(image.page)].uploads, [&](const Upload& u) {
+        return u.x == image.x && u.y == image.y && u.width == image.width &&
+               u.height == image.height;
+    });
 }
 
 void Atlas::release(const AtlasKey& key) {
-    if (std::shared_ptr<AtlasImage> image = find(key)) {
-        image->refs -= 1;
+    const std::shared_ptr<AtlasImage> image = find(key);
+    if (!image) {
+        return;
     }
+    image->refs -= 1;
+    if (image->refs > 0 || !image->pixels) {
+        return;
+    }
+    // A given image that nothing uses: forgotten (images given anew at each tick would
+    // otherwise keep their pixels until the pages are full)
+    if (image->state == STATE_READY) {
+        drop_uploads(*image);
+    }
+    by_key_.erase(key);
+    std::erase(images, image);
 }
 
 std::shared_ptr<AtlasImage> Atlas::find(const AtlasKey& key) const {
