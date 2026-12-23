@@ -70,10 +70,18 @@ The package lands in `build/msvc/python/mapglobe`. With `build/msvc/python` on
 `sys.path`, `import mapglobe.qt` gives the widget. Without Qt, only `mapglobe` and
 `mapglobe.heights` are built.
 
+The page of `mapglobe.Globe`, the globe that a web browser draws, is built apart, by the
+`web` preset ([below](#without-qt)). A program that uses the package from the build folder
+finds it with `MAPGLOBE_WEB_DIR=build/web/web/page`. For a wheel, or `cmake --install`, copy
+the five files of `build/web/web/page` to `bindings/python/page` first, or name their folder
+with `-DMAPGLOBE_PAGE_DIR=...`. The source distribution on PyPI has them.
+
 `pyproject.toml` builds wheels with scikit-build-core:
 `pip wheel . -C cmake.define.MAPGLOBE_QT_DIR=C:/Qt/6.12.1/msvc2022_64`. The released wheels
-are built by `.github/workflows/release.yml` with cibuildwheel, which installs Qt with
-`tools/ci/install_qt.sh`.
+are built by `.github/workflows/release.yml`: it builds the page once, then the wheels with
+cibuildwheel, which installs Qt with `tools/ci/install_qt.sh` and tests each wheel with
+`tools/ci/test_wheel.py`, first without PySide6. The Windows wheels have Microsoft's C++
+runtime in them.
 
 ## In the browser
 
@@ -144,7 +152,7 @@ An application of its own adds MapGlobe with `MAPGLOBE_BUILD_WEB` on, and links
   such a build by hand, set `MAPGLOBE_WEB_DIR` to `build/web/web/page`.
 - `tests/python`: `python -m unittest discover -s tests/python`, with the package built
   (`MAPGLOBE_PYTHON_PATH` names another folder than `build/msvc/python`).
-  `test_package.py` is what the wheels are tested with.
+  Those that need PySide6 are left out without it.
 - `tools/check_flat_look.py` renders nine views of the flat look on WARP (Direct3D 11 in
   software) and compares them pixel by pixel with `tests/reference/flat_look`. The flat
   look must stay the same to the pixel.

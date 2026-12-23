@@ -4,7 +4,8 @@ This package needs no Qt: the globe, which a web browser draws (Globe), the obje
 shows, the outlines a 2D map draws for them (map_outline), ready-made outlines (circle,
 ellipse, sector, annulus, corridor) and the star catalogue.
 
-- mapglobe.qt: the globe as a Qt widget, GlobeWidget (PySide6), with the same items.
+- mapglobe.qt: the globe as a Qt widget, GlobeWidget, with the same items. It needs PySide6:
+  pip install "mapglobe[qt]".
 - mapglobe.heights: the height layer, without Qt.
 
     import mapglobe
@@ -15,17 +16,10 @@ ellipse, sector, annulus, corridor) and the star catalogue.
 """
 
 import functools
-import importlib.util
 import os
 import sys
 
-if sys.platform == "win32":
-    # The modules need Microsoft's C++ runtime (msvcp140.dll), which Python does not have
-    # and PySide6, a requirement, does: its folder is searched, and nothing of Qt is loaded
-    _pyside = importlib.util.find_spec("PySide6")
-    if _pyside is not None and _pyside.submodule_search_locations:
-        os.add_dll_directory(list(_pyside.submodule_search_locations)[0])
-else:
+if sys.platform != "win32":
     # Before the module: built against the SQLite library Python's sqlite3 uses
     # (MAPGLOBE_SQLITE=python), the module needs that library loaded
     import sqlite3  # noqa: F401

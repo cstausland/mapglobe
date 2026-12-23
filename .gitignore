@@ -8,6 +8,8 @@ __pycache__/
 /build/
 
 # Made or downloaded locally, not committed:
+# the page of the Python package's globe, built with Emscripten (docs/building.md)
+/bindings/python/page/
 # snapshots and image checks
 /out/
 # local tile pyramids (tools/make_natural_earth_tiles.py)

@@ -14,6 +14,9 @@ set(MAPGLOBE_QT_DIR "" CACHE PATH "Qt 6.12 for this compiler (added to CMAKE_PRE
 option(MAPGLOBE_BUILD_WEB "Build the globe view for a web page, without Qt (mapglobe::web; Emscripten)" OFF)
 option(MAPGLOBE_BUILD_PYTHON "Build the Python package mapglobe (mapglobe.qt with the Qt layer)" OFF)
 option(MAPGLOBE_PYTHON_REQUIRE_QT "Stop when mapglobe.qt cannot be built (the wheels)" OFF)
+option(MAPGLOBE_PYTHON_REQUIRE_PAGE "Stop when the page of mapglobe.Globe is not there (the wheels)" OFF)
+set(MAPGLOBE_PAGE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/bindings/python/page" CACHE PATH
+    "The built page of mapglobe.Globe (the web preset's web/page), for the Python package")
 option(MAPGLOBE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 # Which SQLite the tile store uses (third_party/CMakeLists.txt): bundled (the amalgamation,
 # built in), shared (the amalgamation as a library of its own, which the Python package's

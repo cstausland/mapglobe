@@ -1,9 +1,14 @@
-# The Python package mapglobe: the object items, the outlines and the height layer without
-# Qt (mapglobe, mapglobe.heights), and the globe widget for PySide6 (mapglobe.qt).
+# The Python package mapglobe: the globe a web browser draws, the object items and the height
+# layer, without Qt (mapglobe, mapglobe.heights), and the globe widget for PySide6
+# (mapglobe.qt).
 #   pip install mapglobe        (ready-built wheels)
-#   pip install .               (from the source: a C++20 compiler, CMake 3.25 or newer, and
-#                                Qt 6.12 for that compiler, in MAPGLOBE_QT_DIR or with
+#   pip install mapglobe[qt]    (the same, and PySide6 for mapglobe.qt)
+#   pip install .               (from the source: a C++20 compiler and CMake 3.25 or newer;
+#                                for mapglobe.qt also Qt 6.12 for that compiler, in
+#                                MAPGLOBE_QT_DIR or with
 #                                -C cmake.define.MAPGLOBE_QT_DIR=C:/Qt/6.12.1/msvc2022_64)
+# The globe's page is built apart, with Emscripten, and put in bindings/python/page
+# (docs/building.md); the source distribution has it.
 # mapglobe.qt uses PySide6's Qt at run time, so PySide6 must have the Qt minor version it
 # was built with (6.12).
 
@@ -23,7 +28,7 @@ license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "third_party/cgltf/LICENSE
                  "third_party/lodepng/LICENSE", "third_party/pybind11/LICENSE",
                  "third_party/sqlite/LICENSE.md"]
 requires-python = ">=3.10"
-dependencies = ["PySide6-Essentials>=6.12.1,<6.13", "numpy>=1.24"]
+dependencies = ["numpy>=1.24"]
 authors = [{ name = "cstausland" }]
 keywords = ["globe", "3d", "map", "gis", "terrain", "imagery", "qt", "pyside6"]
 classifiers = [
@@ -40,6 +45,9 @@ classifiers = [
     "Intended Audience :: Science/Research",
 ]
 
+[project.optional-dependencies]
+qt = ["PySide6-Essentials>=6.12.1,<6.13"]
+
 [project.urls]
 Homepage = "https://github.com/cstausland/mapglobe"
 Issues = "https://github.com/cstausland/mapglobe/issues"
@@ -51,12 +59,13 @@ cmake.build-type = "Release"
 wheel.packages = []
 # Never ship build output, local tiles or downloads; the reference images are for the
 # flat-look check only.
+# The page is not in git
+sdist.include = ["bindings/python/page/"]
 sdist.exclude = ["build/", "out/", "dist/", "tiles/", ".vscode/", "data/natural_earth_src/",
                  "tests/reference/"]
 
 [tool.scikit-build.cmake.define]
 MAPGLOBE_BUILD_PYTHON = "ON"
-MAPGLOBE_PYTHON_REQUIRE_QT = "ON"
 MAPGLOBE_BUILD_TESTS = "OFF"
 MAPGLOBE_BUILD_PROGRAMS = "OFF"
 MAPGLOBE_QT_DIR = { env = "MAPGLOBE_QT_DIR", default = "" }
@@ -66,18 +75,20 @@ provider = "scikit_build_core.metadata.regex"
 input = "CMakeLists.txt"
 regex = 'VERSION\s+(?P<value>\d+\.\d+\.\d+)'
 
-# The wheels (.github/workflows/release.yml): Qt 6.12 for each compiler is installed first
-# (tools/ci/install_qt.sh). Qt's libraries stay out of the wheels: they are PySide6's.
+# The wheels (.github/workflows/release.yml): the page is built first, and Qt 6.12 for each
+# compiler is installed (tools/ci/install_qt.sh). Every wheel has all of mapglobe, mapglobe.qt
+# too. Qt's libraries stay out of the wheels: they are PySide6's.
 [tool.cibuildwheel]
 build-frontend = "build"
 skip = ["*-musllinux_*", "*-win32", "*_i686", "*-win_arm64"]
-test-command = "python -m unittest discover -v -s {project}/tests/python -p test_package.py"
+test-command = "python {project}/tools/ci/test_wheel.py"
+config-settings = { "cmake.define.MAPGLOBE_PYTHON_REQUIRE_QT" = "ON", "cmake.define.MAPGLOBE_PYTHON_REQUIRE_PAGE" = "ON" }
 
 [tool.cibuildwheel.windows]
 before-all = "bash {project}/tools/ci/install_qt.sh windows"
 environment = { MAPGLOBE_QT_DIR = "C:/Qt/6.12.1/msvc2022_64" }
-# No repair: delvewheel would copy Qt's DLLs into the wheel. mapglobe finds them, and the
-# MSVC runtime, in PySide6's folder when it is imported.
+# No repair: delvewheel would copy Qt's DLLs into the wheel. mapglobe.qt finds them in
+# PySide6's folder when it is imported; the C++ runtime is put in by CMake.
 repair-wheel-command = ""
 
 [tool.cibuildwheel.linux]

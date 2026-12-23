@@ -1,6 +1,7 @@
 # The Python package mapglobe (../../pyproject.toml builds its wheels):
 # - mapglobe._core: the object items, the outlines, the star catalogue and the height layer
-#   (mapglobe.heights), without Qt, with the bundled data beside it (mapglobe/data);
+#   (mapglobe.heights), without Qt, with the bundled data beside it (mapglobe/data) and the
+#   page of the globe a browser draws (mapglobe/page), which is built apart;
 # - mapglobe.qt._qt: GlobeView, for mapglobe.qt's GlobeWidget, when the Qt layer is built.
 #   It is built against the Qt that PySide6 has (6.12.x): at run time it uses PySide6's Qt
 #   libraries, which mapglobe/qt/__init__.py loads first. The two modules share their
@@ -100,6 +101,9 @@ mapglobe_python_files(mapglobe_python_core ""
     "${MAPGLOBE_PACKAGE_SOURCE}/_window.py")
 mapglobe_python_files(mapglobe_python_core "heights"
     "${MAPGLOBE_PACKAGE_SOURCE}/heights/__init__.py")
+# Also without the Qt layer: it says what is missing
+mapglobe_python_files(mapglobe_python_core "qt"
+    "${MAPGLOBE_PACKAGE_SOURCE}/qt/__init__.py")
 mapglobe_python_files(mapglobe_python_core "data"
     "${PROJECT_SOURCE_DIR}/data/basemaps.json"
     "${PROJECT_SOURCE_DIR}/data/bsc5_stars.csv"
@@ -118,6 +122,40 @@ foreach(folder ${base_folders})
     file(GLOB tiles "${PROJECT_SOURCE_DIR}/data/${folder}/*.jpg")
     mapglobe_python_files(mapglobe_python_core "data/${folder}" ${tiles})
 endforeach()
+
+# The page of mapglobe.Globe, when it has been built (MAPGLOBE_PAGE_DIR)
+set(page_files "")
+set(page_missing "")
+foreach(file index.html globe_controls.js globe_page.js mapglobe_page.js mapglobe_page.wasm)
+    list(APPEND page_files "${MAPGLOBE_PAGE_DIR}/${file}")
+    if(NOT EXISTS "${MAPGLOBE_PAGE_DIR}/${file}")
+        list(APPEND page_missing "${file}")
+    endif()
+endforeach()
+if(NOT page_missing)
+    install(FILES ${page_files} DESTINATION mapglobe/page)
+elseif(MAPGLOBE_PYTHON_REQUIRE_PAGE)
+    message(FATAL_ERROR "MapGlobe: the page of mapglobe.Globe is not in ${MAPGLOBE_PAGE_DIR} "
+                        "(${page_missing}): build it first (docs/building.md)")
+else()
+    message(STATUS "MapGlobe: no page in ${MAPGLOBE_PAGE_DIR}: installed, mapglobe.Globe cannot "
+                   "be shown (docs/building.md)")
+endif()
+
+if(MSVC)
+    # Microsoft's C++ runtime beside _core, where Windows looks for it first: Python has the C
+    # runtime only
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+    include(InstallRequiredSystemLibraries)
+    set(runtime ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS})
+    list(FILTER runtime INCLUDE REGEX "/msvcp140(_2)?\\.dll$")
+    list(LENGTH runtime runtime_count)
+    if(runtime_count EQUAL 2)
+        install(FILES ${runtime} DESTINATION mapglobe)
+    elseif(MAPGLOBE_PYTHON_REQUIRE_PAGE)
+        message(FATAL_ERROR "MapGlobe: msvcp140.dll and msvcp140_2.dll were not found")
+    endif()
+endif()
 
 if(MAPGLOBE_SQLITE_USED STREQUAL "shared")
     # Beside _core in the package; on macOS found through @rpath
@@ -154,6 +192,5 @@ if(NOT WIN32)
     endif()
 endif()
 mapglobe_python_files(mapglobe_python_qt "qt"
-    "${MAPGLOBE_PACKAGE_SOURCE}/qt/__init__.py"
     "${MAPGLOBE_PACKAGE_SOURCE}/qt/offscreen.py"
     "${MAPGLOBE_PACKAGE_SOURCE}/qt/widget.py")

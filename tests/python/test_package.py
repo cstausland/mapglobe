@@ -5,6 +5,7 @@ The wheels' builds run these (pyproject.toml, [tool.cibuildwheel]); they need no
 The package is looked for in build/msvc/python (the C++ build), in MAPGLOBE_PYTHON_PATH, or
 where it is installed. Run: py -3.14 -m unittest discover -s tests/python"""
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -24,6 +25,8 @@ def run(code, **environment):
         raise AssertionError(out.stdout + out.stderr)
     return out.stdout.strip()
 
+
+needs_qt = unittest.skipUnless(importlib.util.find_spec("PySide6"), "no PySide6 here")
 
 QT_LOADED = [
     "def qt_loaded():",
@@ -61,6 +64,25 @@ class PackageTest(unittest.TestCase):
         with open(cmake, encoding="utf-8") as file:
             self.assertIn("VERSION " + out + "\n", file.read())
 
+    def test_qt_is_asked_for(self):
+        # Without PySide6, and with another version of it, the way to the right one is told
+        ask = ["try:", "    import mapglobe.qt", "except ImportError as e:", "    print(e)"]
+        out = run(["sys.modules['PySide6'] = None"] + ask)
+        self.assertIn('pip install "mapglobe[qt]"', out)
+        out = run([
+            "import types",
+            "names = ['QtCore', 'QtGui', 'QtNetwork', 'QtWidgets']",
+            "old = types.ModuleType('PySide6')",
+            "old.__path__, old.__version__ = [], '6.5.3'",
+            "sys.modules['PySide6'] = old",
+            "for name in names:",
+            "    sys.modules['PySide6.' + name] = types.ModuleType(name)",
+            "    setattr(old, name, sys.modules['PySide6.' + name])",
+            "old.QtCore.qVersion = lambda: '6.5.3'"] + ask)
+        self.assertIn("PySide6 6.5.3 is here", out)
+        self.assertIn('pip install "mapglobe[qt]"', out)
+
+    @needs_qt
     def test_qt_takes_the_items(self):
         out = run([
             "from PySide6.QtGui import QGuiApplication",
@@ -78,6 +100,7 @@ class PackageTest(unittest.TestCase):
         ], QT_QPA_PLATFORM="offscreen")
         self.assertEqual(out, "['ball', 'line'] ['aws_terrarium']")
 
+    @needs_qt
     def test_numbers_keep_their_point(self):
         # A program may take the user's locale (QGuiApplication does, on Linux and macOS):
         # where it has a decimal comma, the view's texts still have a point.

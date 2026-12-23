@@ -2,10 +2,11 @@
 // without a window:
 //
 //   node tests/web/check_python.mjs [build/web/web/page] [--python "py -3.14"] [--qt]
-//        [--pictures folder] [--browser path] [--software]
+//        [--pictures folder] [--browser path] [--software] [--installed]
 //
 // python_globe.py, beside this, is the Python program. With --qt the pictures are held
 // against the ones the same calls give in mapglobe.qt's OffscreenGlobe (it needs PySide6).
+// With --installed the page is the one in the installed package.
 
 import {spawn} from 'node:child_process';
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
@@ -23,6 +24,7 @@ const pictures = option('--pictures');
 const browser_path = option('--browser');
 const with_qt = flag('--qt');
 const software = flag('--software');
+const installed = flag('--installed');
 const PAGE = resolve(args[0] ?? 'build/web/web/page');
 const PROGRAM = resolve(import.meta.dirname, 'python_globe.py');
 const SIZE = {width: 1000, height: 700};
@@ -35,7 +37,7 @@ async function start_program(name, bare) {
   const folder = join(temporary, name);
   mkdirSync(folder, {recursive: true});
   const program = spawn(python, [...python_args, '-B', '-X', 'utf8', PROGRAM, 'serve', folder, ...(bare ? ['bare'] : [])],
-    {env: {...process.env, MAPGLOBE_WEB_DIR: PAGE}, stdio: ['pipe', 'pipe', 'pipe']});
+    {env: {...process.env, MAPGLOBE_WEB_DIR: installed ? '' : PAGE}, stdio: ['pipe', 'pipe', 'pipe']});
   let complaints = '';
   program.stderr.on('data', (data) => { complaints += data; });
   const lines = createInterface({input: program.stdout})[Symbol.asyncIterator]();

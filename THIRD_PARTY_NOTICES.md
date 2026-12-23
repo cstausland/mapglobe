@@ -74,9 +74,20 @@ The Python modules are also built with **pybind11** (Copyright (c) 2016 Wenzel J
 BSD 3-Clause License, `third_party/pybind11/LICENSE`), which CMake downloads or takes
 from the Python environment; its headers are compiled into them.
 
+## In the Python wheels
+
+- **The globe's page** (`mapglobe/page/mapglobe_page.wasm` and `.js`) is compiled with
+  Emscripten and contains parts of its libraries: Emscripten (Copyright (c) 2010-2026
+  Emscripten authors, MIT License), musl (Copyright (c) 2005-2020 Rich Felker, et al., MIT
+  License), and LLVM's libc++, libc++abi, compiler-rt and libunwind (Apache License 2.0 with
+  LLVM Exceptions). https://github.com/emscripten-core/emscripten has the licences.
+- **The Windows wheels** contain Microsoft's C++ runtime, `msvcp140.dll` and `msvcp140_2.dll`,
+  unchanged: Copyright (c) Microsoft Corporation, redistributed under the Visual Studio
+  licence terms (https://visualstudio.microsoft.com/license-terms/).
+
 ## Qt
 
 MapGlobe uses Qt 6 (https://www.qt.io), under the GNU Lesser General Public License
 version 3, and links to it as shared libraries. Qt is not part of MapGlobe's source, and
-the Python wheels do not contain it: they use the Qt libraries of PySide6, installed as
-a dependency.
+the Python wheels do not contain it: `mapglobe.qt` uses the Qt libraries of PySide6, which
+`pip install "mapglobe[qt]"` installs.

@@ -17,16 +17,30 @@ OffscreenGlobe draws the globe off the screen, at a size in pixels, and hands ba
 frame's colour and each pixel's distance from the eye.
 
 The module is built against Qt 6.12 and uses the Qt libraries PySide6 has, so PySide6
-must have the same minor version.
+must have the same minor version: pip install "mapglobe[qt]" brings it.
 """
 
+import importlib.util
 import os
 import sys
 
 # PySide6 first: the module links the same Qt (6.12) and uses the libraries PySide6 has,
 # Qt Network included. On Windows, PySide6's folder is where those libraries are found.
-import PySide6
-from PySide6 import QtCore, QtGui, QtNetwork, QtWidgets  # noqa: F401
+_QT = "6.12"
+_NEEDS = ("mapglobe.qt, the globe as a Qt widget, needs PySide6 %s%%s. Install it with:\n"
+          "    pip install \"mapglobe[qt]\"\n"
+          "Without Qt there is mapglobe.Globe, which a web browser draws." % _QT)
+
+if importlib.util.find_spec("mapglobe.qt._qt") is None:
+    raise ImportError("this mapglobe was built without its Qt part (docs/building.md)")
+try:
+    import PySide6
+    from PySide6 import QtCore, QtGui, QtNetwork, QtWidgets  # noqa: F401
+except ModuleNotFoundError as e:
+    raise ImportError(_NEEDS % (", which is not here (%s)" % e), name=e.name) from e
+if QtCore.qVersion().split(".")[:2] != _QT.split("."):
+    raise ImportError(_NEEDS % (", and PySide6 %s is here" % PySide6.__version__),
+                      name="PySide6")
 
 if sys.platform == "win32":
     os.add_dll_directory(os.path.dirname(os.path.abspath(PySide6.__file__)))
