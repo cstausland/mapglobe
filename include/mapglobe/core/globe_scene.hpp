@@ -269,6 +269,20 @@ public:
     double cursor_x = 0.0;
     double cursor_y = 0.0;
     bool cursor_inside = false;
+    /// What the fingers on the globe are doing (touch).
+    struct Touch {
+        enum class Doing { nothing, one, editing, two, over };
+        Doing doing = Doing::nothing;
+        globe_camera::TouchPoint fingers[2]; // where they were last
+        double start_x = 0.0;
+        double start_y = 0.0;
+        bool moved = false; // the one finger, too far for a tap
+        // The last tap
+        double tap_time = -1e9;
+        double tap_x = 0.0;
+        double tap_y = 0.0;
+    };
+    Touch touching;
     bool cursor_on_ground = false;
     double cursor_lon = 0.0;
     double cursor_lat = 0.0;
@@ -488,6 +502,12 @@ public:
     void pointer_release(double x, double y, int button, int modifiers);
     void pointer_double_click(double x, double y, int button, int modifiers);
     void pointer_leave();
+    /// The fingers on the globe now, each time one comes down, moves or is lifted; none: the
+    /// last was lifted. One finger is the left button (a tap clicks, two taps double click,
+    /// a handle is dragged), two zoom, turn, move and tilt (globe_camera::TwoFingers).
+    void touch(std::span<const globe_camera::TouchPoint> fingers);
+    /// The platform took the touch for something else: it ends without a click.
+    void touch_cancel();
     /// The object under the logical pixel, as drawn in the last frame: (id, point index or
     /// -1), or ("", -1).
     std::pair<std::string, long long> object_at(double x, double y) const;

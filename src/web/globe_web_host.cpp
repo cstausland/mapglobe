@@ -42,6 +42,10 @@ WebHost* host_of_data(void* data) {
     return host_of(static_cast<int>(reinterpret_cast<std::intptr_t>(data)));
 }
 
+bool is_address(const std::string& path) {
+    return path.starts_with("https://") || path.starts_with("http://");
+}
+
 std::string css_colour(const gd::Rgba& c) {
     std::string out = "rgba(";
     for (std::size_t i = 0; i < 3; ++i) {
@@ -236,7 +240,7 @@ void WebHost::read_image(const std::string& path, gd::RequestId request_id, doub
     const auto file = files_.find(path);
     if (file != files_.end()) {
         decode_image(file->second, request_id, max_size);
-    } else if (path.starts_with("https://") || path.starts_with("http://")) {
+    } else if (is_address(path)) {
         mapglobe_js_fetch(id_, add_request({request_id, nullptr}), path.c_str(), 1, max_size);
     } else {
         fail_later(request_id);
@@ -275,6 +279,10 @@ void WebHost::read_tile_bytes(const gd::StoreTile&, gd::BytesCallback done) {
 void WebHost::read_file_bytes(const std::string& path, gd::BytesCallback done) {
     gd::BytesAnswer answer;
     const auto file = files_.find(path);
+    if (file == files_.end() && is_address(path)) {
+        fetch_tile_bytes(path, "", gd::StoreTile(), std::move(done));
+        return;
+    }
     if (file != files_.end()) {
         answer.result = gd::BytesAnswer::Result::bytes;
         answer.data = file->second;

@@ -19,6 +19,8 @@ std::uint8_t* mapglobe_js_symbol(int side, const double* points, int count, doub
                                  const char* fill, const char* outline, double outline_width);
 int mapglobe_js_attach(int view, const char* selector);
 void mapglobe_js_detach(int view);
+/// Whether one finger scrolls the page (1) or turns the globe (0).
+void mapglobe_js_one_finger(int view, int for_page);
 void mapglobe_js_cursor(int view, const char* name);
 void mapglobe_js_pixels(int view, int width, int height);
 }

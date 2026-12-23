@@ -237,6 +237,8 @@ TEST_CASE("view: the geoid's grid from the same address, or its own") {
         host->run();
         CHECK(view.geoid_error().empty());
         CHECK(view.scene().heights.layer() != nullptr);
+        CHECK_FALSE(view.geoid_loading());
+        CHECK(view.is_busy()); // no frame has asked for the heights yet
     }
     SUBCASE("its own") {
         view.set_geoid_url("https://other.example/g.png");

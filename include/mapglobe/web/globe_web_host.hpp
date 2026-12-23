@@ -69,6 +69,7 @@ public:
     bool can_download() const override { return !stopped_; }
     void read_tile_bytes(const globe_device::StoreTile& tile,
                          globe_device::BytesCallback done) override;
+    /// As read_image: a file given, or an address (a model, say).
     void read_file_bytes(const std::string& path, globe_device::BytesCallback done) override;
     void fetch_tile_bytes(const std::string& url, const std::string& user_agent,
                           const globe_device::StoreTile& tile,

@@ -64,6 +64,11 @@ std::vector<std::uint8_t> bytes_of(const unsigned char* data, std::size_t size) 
 
 } // namespace
 
+std::vector<globe_heights::HeightSource> built_in_height_sources() {
+    return globe_heights::parse_height_sources(std::string(
+        reinterpret_cast<const char*>(mapglobe_heights_json), mapglobe_heights_json_size));
+}
+
 GlobeView::GlobeView(std::shared_ptr<WebHost> host)
     : globe_view::GlobeView(host), host_(host.get()) {
     host_->set_listener(&scene());
@@ -103,6 +108,7 @@ GlobeView::GlobeView(const std::string& canvas)
                     bytes_of(mapglobe_natural_earth_east, mapglobe_natural_earth_east_size));
     show_base_layer();
     set_layers({BASE_LAYER});
+    set_height_sources(built_in_height_sources(), "");
     request_frame();
 }
 
@@ -272,6 +278,19 @@ void GlobeView::wheel_event(double x, double y, double delta, int modifiers) {
     wheel(x, y, delta, globe_modifiers(modifiers));
 }
 
+void GlobeView::touch_event(std::span<const globe_camera::TouchPoint> fingers, bool taken_away) {
+    if (taken_away) {
+        touch_cancel();
+    } else {
+        touch(fingers);
+    }
+}
+
+void GlobeView::set_one_finger_for_page(bool on) {
+    one_finger_for_page_ = on;
+    mapglobe_js_one_finger(id_, on ? 1 : 0);
+}
+
 bool GlobeView::key_event(const std::string& name, int modifiers) {
     return key(name, globe_modifiers(modifiers));
 }
@@ -294,6 +313,19 @@ EMSCRIPTEN_KEEPALIVE void mapglobe_web_wheel(int view, double x, double y, doubl
                                              int modifiers) {
     if (mapglobe::web::GlobeView* v = mapglobe::web::view_of(view)) {
         v->wheel_event(x, y, delta, modifiers);
+    }
+}
+
+/// fingers: id, x and y of each.
+EMSCRIPTEN_KEEPALIVE void mapglobe_web_touch(int view, const double* fingers, int count,
+                                             int taken_away) {
+    if (mapglobe::web::GlobeView* v = mapglobe::web::view_of(view)) {
+        std::vector<mapglobe::globe_camera::TouchPoint> points;
+        for (int i = 0; i < count; ++i) {
+            const double* f = fingers + 3 * i;
+            points.push_back({static_cast<long long>(f[0]), f[1], f[2]});
+        }
+        v->touch_event(points, taken_away != 0);
     }
 }
 

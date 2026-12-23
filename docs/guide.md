@@ -541,14 +541,19 @@ int main() {
 
 The page's style gives the canvas its size. The view takes the mouse, the wheel and, while
 the canvas has the focus, the keys. It draws only when something has changed. Everything
-else is as in `mapglobe::globe_view::GlobeView`. Fingers on a touch screen do not turn the
-globe yet.
+else is as in `mapglobe::globe_view::GlobeView`.
+
+- **Touch.** One finger turns the globe, and two zoom and turn it, or tilt it when they move
+  up or down together. A tap is a click, and two taps zoom in. For a globe in the middle of
+  a text, `set_one_finger_for_page(true)` leaves one finger to the page, which scrolls.
 
 - **The data.** The base layer's coarsest level is in the program, so there is a globe at
   once. `set_data_url` says where a copy of the `data/` folder is, for the base layer's
   finer levels, the coastlines, the stars and the geoid's grid.
+- **Terrain.** `set_terrain(true)` is enough: the built-in height source (Terrain Tiles on
+  AWS) is set from the start. `set_height_sources` takes others.
 - **Tile sets.** `load_basemap_entries` takes the application's own. Their servers must
   allow the page to fetch from them (CORS). Only the browser's own cache keeps tiles.
-- **Images.** `web_host().set_file(path, bytes)` gives the globe a file, such as an icon,
-  under a path. A path that is an http or https address is fetched.
+- **Images and models.** `web_host().set_file(path, bytes)` gives the globe a file, such as
+  an icon or a glTF model, under a path. A path that is an http or https address is fetched.
 - **Labels.** They are drawn with the page's fonts; `web_host().set_font(family)` chooses.

@@ -183,7 +183,7 @@ var LibraryMapGlobe = {
   // Listen on a canvas; 0 when the page has none by that selector
   mapglobe_js_attach__deps: ["$MapGlobe", "$UTF8ToString", "$stringToNewUTF8", "free",
                              "mapglobe_web_mouse", "mapglobe_web_wheel", "mapglobe_web_key",
-                             "mapglobe_web_resized"],
+                             "mapglobe_web_resized", "mapglobe_web_touch"],
   mapglobe_js_attach: (view, selector) => {
     const canvas = document.querySelector(UTF8ToString(selector));
     if (!(canvas instanceof HTMLCanvasElement)) {
@@ -234,6 +234,43 @@ var LibraryMapGlobe = {
       _mapglobe_web_wheel(view, e.clientX - box.left - canvas.clientLeft,
                           e.clientY - box.top - canvas.clientTop, -turned * unit, modifiers(e));
     }, {passive: false});
+    // The fingers: every one on the canvas, each time one changes
+    const it = {canvas, onePage: false};
+    let touching = false; // the globe has been told of a finger
+    const tell = (list, takenAway) => {
+      const box = canvas.getBoundingClientRect();
+      const fingers = Float64Array.from([...list].flatMap((t) => [t.identifier,
+        t.clientX - box.left - canvas.clientLeft, t.clientY - box.top - canvas.clientTop]));
+      touching = list.length > 0;
+      MapGlobe.lend(new Uint8Array(fingers.buffer),
+                    (at) => _mapglobe_web_touch(view, at, list.length, takenAway ? 1 : 0));
+    };
+    const touch = (e) => {
+      if (it.onePage && e.targetTouches.length < 2) {
+        // The page's; it makes a tap a mouse's click
+        if (touching) {
+          tell([], false);
+          e.preventDefault();
+        }
+        return;
+      }
+      if (e.cancelable) {
+        e.preventDefault(); // no scrolling, no zooming, no mouse events after it
+      }
+      if (e.type === "touchstart") {
+        canvas.focus({preventScroll: true});
+      }
+      tell(e.targetTouches, false);
+    };
+    for (const name of ["touchstart", "touchmove", "touchend"]) {
+      listen(canvas, name, touch, {passive: false});
+    }
+    listen(canvas, "touchcancel", () => {
+      if (touching) {
+        tell([], true);
+      }
+    });
+    canvas.style.touchAction = "none";
     const NAMES = {ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down",
                    "+": "Plus", "=": "Plus", "-": "Minus", PageUp: "PageUp",
                    PageDown: "PageDown", Escape: "Escape", n: "N", u: "U", r: "R", l: "L",
@@ -276,9 +313,18 @@ var LibraryMapGlobe = {
       }, {once: true});
     };
     watch_ratio();
-    MapGlobe.views.set(view, {canvas, stop, observer});
+    MapGlobe.views.set(view, Object.assign(it, {stop, observer}));
     measure();
     return 1;
+  },
+
+  mapglobe_js_one_finger__deps: ["$MapGlobe"],
+  mapglobe_js_one_finger: (view, forPage) => {
+    const it = MapGlobe.views.get(view);
+    if (it) {
+      it.onePage = !!forPage;
+      it.canvas.style.touchAction = forPage ? "pan-x pan-y" : "none";
+    }
   },
 
   mapglobe_js_detach__deps: ["$MapGlobe"],

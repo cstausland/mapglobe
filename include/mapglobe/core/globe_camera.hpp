@@ -31,6 +31,7 @@ constexpr int MODE_PAN = 1;
 constexpr int MODE_ORBIT = 2;
 constexpr int MODE_LOOK = 3;
 constexpr int MODE_ZOOM = 4;
+constexpr int MODE_TWO_FINGERS = 5;
 
 /// The camera's field of view: the angle from the top of the view to its bottom, in degrees
 /// (the width follows from the view's shape). 40 by default; a scene takes 0.01 to 120
@@ -228,6 +229,26 @@ public:
     }
 };
 
+/// A finger on the globe: its number while it is down, and where (logical pixels).
+struct TouchPoint {
+    long long id = 0;
+    double x = 0.0;
+    double y = 0.0;
+};
+
+/// Two fingers on the globe. What they do is decided once they have moved a little: moving
+/// up or down together tilts; anything else holds the ground between them, zooming as they
+/// part, turning as they turn, and moving as they move.
+struct TwoFingers {
+    enum class Doing { undecided, holding, tilting };
+    Doing doing = Doing::undecided;
+    TouchPoint start[2];
+    TouchPoint last[2];
+    std::optional<Vec3> anchor; // the ground held
+    double turned = 0.0;        // radians, clockwise on the screen
+    bool turning = false;       // turned enough to mean it
+};
+
 struct PanSample {
     double time = 0.0;
     Vec3 axis;
@@ -274,6 +295,7 @@ public:
     double wheel_y = -1.0;
     std::optional<Flight> flight;
     std::optional<Follow> follow;
+    std::optional<TwoFingers> two_fingers;
     double last_tick = -1.0;
 
     // state
@@ -290,6 +312,12 @@ public:
     void double_click(double x, double y, int button, double now);
     /// delta: 120 per notch, positive = away from the user = zoom in.
     void wheel(double x, double y, double delta, int modifiers, double now);
+    /// Two fingers take over from what the first one did; it is no click.
+    void begin_two_fingers(const TouchPoint& a, const TouchPoint& b);
+    /// Returns true when the camera changed.
+    bool move_two_fingers(const TouchPoint& a, const TouchPoint& b);
+    /// End a drag, of the mouse or of fingers, without a click and without gliding on.
+    void end_drag();
     /// Returns true when the key was used.
     bool key(const std::string& name, int modifiers, double now);
 

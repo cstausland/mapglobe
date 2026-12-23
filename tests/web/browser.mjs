@@ -14,13 +14,22 @@ const TYPES = {html: 'text/html', js: 'text/javascript', wasm: 'application/wasm
   png: 'image/png'};
 
 /// Serve a folder on this computer only. `asked` collects the paths asked for; `refuse` is
-/// a test of a path answered with 404.
-export async function serve(root, {asked = [], refuse = () => false} = {}) {
+/// a test of a path answered with 404. `folders` are served too, by the path they are
+/// under, and `make` may give the bytes of a path itself.
+export async function serve(root, {asked = [], refuse = () => false, folders = {}, make = () => null} = {}) {
   const server = createServer((request, answer) => {
     const path = decodeURIComponent(new URL(request.url, 'http://x').pathname);
-    const file = join(root, normalize(path));
+    const under = Object.keys(folders).find((prefix) => path.startsWith(prefix));
+    const folder = under ? folders[under] : root;
+    const file = join(folder, normalize(under ? path.slice(under.length - 1) : path));
     asked.push(path);
-    if (!file.startsWith(root + sep) || refuse(path) || !existsSync(file) || !statSync(file).isFile()) {
+    const made = make(path);
+    if (made) {
+      answer.writeHead(200, {'content-type': TYPES[path.split('.').pop()] ?? 'application/octet-stream'});
+      answer.end(made);
+      return;
+    }
+    if (!file.startsWith(folder + sep) || refuse(path) || !existsSync(file) || !statSync(file).isFile()) {
       answer.writeHead(404).end();
       return;
     }

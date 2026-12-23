@@ -12,6 +12,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {promisify} from 'node:util';
+import {crc32, deflateSync} from 'node:zlib';
 import {pause, serve, start_browser} from './browser.mjs';
 
 const args = process.argv.slice(2);
@@ -33,9 +34,14 @@ const WIDTH = 1000, HEIGHT = 700, TIME = 1781000000;
 const say = (ok, what) => { if (!ok) { throw new Error(what); } };
 const same = (a, b, off = 1e-9) => Math.abs(a - b) <= off;
 const state = async (page) => JSON.parse(await page.run('Module.ccall("demo_state", "string")'));
-const settle = (page) => page.until('Module.ccall("demo_busy", "number") === 0', 'the globe');
+// The processor alone takes half a minute for a page with terrain, more beside others
+const settle = (page) => page.until('Module.ccall("demo_busy", "number") === 0', 'the globe',
+  software ? 120000 : 30000);
 
 // ---- pictures: the options both programs take -------------------------------------------
+
+// The shapes' picture and model are files that mapglobe_snapshot makes; without it the page
+// shows the shapes without them. The heights are made up here (heights_tile).
 
 // off: how many pixels, in percent, may differ by more than 32 of 255 (edges drawn a
 // little otherwise; the fonts are each program's own)
@@ -49,16 +55,72 @@ const VIEWS = {
   near: {options: {lon: 13.6, lat: 66.9, height: 1500, tilt: 82, heading: 30},
          flags: ['objects', 'coastlines', 'graticule'], off: 0.35},
   pole: {options: {lon: 0, lat: 89, height: 3000000}, flags: ['graticule', 'coastlines'], off: 0.05},
+  shapes: {options: {lon: 14.75, lat: 67.98, height: 22000, heading: 35, tilt: 70}, flags: ['shapes'], off: 0.3},
+  shapes_lit: {options: {lon: 15.1, lat: 67.7, height: 30000, tilt: 45}, flags: ['shapes', 'lit'], off: 0.3},
+  models_lit: {options: {lon: 15.06, lat: 67.93, height: 3500, tilt: 71}, flags: ['shapes', 'lit'], off: 0.3},
+  volumes: {options: {lon: 13.9, lat: 67.6, height: 12000, heading: 332, tilt: 75}, flags: ['volumes'], off: 0.3},
+  terrain_lit: {options: {lon: 15, lat: 66.6, height: 9000, tilt: 70}, flags: ['terrain', 'lit'], off: 0.3},
+  terrain_all: {options: {lon: 14.8, lat: 67.6, height: 16000, tilt: 65},
+                flags: ['terrain', 'lit', 'shapes', 'volumes', 'coastlines'], off: 0.5},
   no_sky: {options: {lon: 100, lat: 0, height: 20000000}, flags: ['no-sky', 'stars'], off: 0.15},
 };
 
 const temporary = mkdtempSync(join(tmpdir(), 'mapglobe-web-'));
 
-async function qt_picture(name, {options, flags}) {
-  const file = join(temporary, `${name}.png`);
+/// A Terrarium tile of made-up hills, up to 1200 m, the same function over every level
+function heights_tile(path) {
+  const m = path.match(/^\/heights\/(\d+)\/(\d+)\/(\d+)\.png$/);
+  if (!m) {
+    return null;
+  }
+  const [z, x, y] = m.slice(1).map(Number);
+  const rows = Buffer.alloc(256 * (1 + 256 * 3));
+  for (let j = 0; j < 256; ++j) {
+    for (let i = 0; i < 256; ++i) {
+      const u = (x + (i + 0.5) / 256) / 2 ** z * 2 * Math.PI, v = (y + (j + 0.5) / 256) / 2 ** z * 2 * Math.PI;
+      const height = 32768 + 600 + 400 * Math.sin(900 * u) * Math.cos(700 * v) + 200 * Math.sin(2600 * u + 1900 * v);
+      const at = j * 769 + 1 + 3 * i;
+      rows[at] = height >> 8;
+      rows[at + 1] = height & 255;
+      rows[at + 2] = Math.floor((height % 1) * 256);
+    }
+  }
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const header = Buffer.from([0, 0, 1, 0, 0, 0, 1, 0, 8, 2, 0, 0, 0]); // 256 x 256, RGB
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows, {level: 1})), chunk('IEND', Buffer.alloc(0))]);
+}
+
+const HEIGHTS = 'heights/{z}/{x}/{y}.png';
+
+/// A folder for what mapglobe_snapshot writes beside its picture
+const folder_of = (name) => {
+  const folder = join(temporary, name);
+  mkdirSync(folder, {recursive: true});
+  return folder;
+};
+
+async function qt_picture(name, {options, flags}, address) {
+  const folder = folder_of(name);
+  const file = join(folder, 'picture.png');
+  const more = [];
+  if (flags.includes('terrain')) {
+    const sources = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../data/heights.json'), 'utf8'));
+    Object.values(sources)[0].url_template = `${address}/${HEIGHTS}`;
+    writeFileSync(join(folder, 'heights.json'), JSON.stringify(sources));
+    more.push('--heights', folder);
+  }
   await promisify(execFile)(resolve(snapshot), [file, '--size', `${WIDTH}x${HEIGHT}`, '--time', `${TIME}`,
     ...Object.entries(options).flatMap(([key, value]) => [`--${key}`, `${value}`]),
-    ...flags.map((f) => `--${f}`)], {env: {...process.env, QT_ENABLE_HIGHDPI_SCALING: '0'}});
+    ...flags.map((f) => `--${f}`), ...more],
+  {env: {...process.env, QT_ENABLE_HIGHDPI_SCALING: '0', TEMP: folder, TMP: folder, TMPDIR: folder}});
   return readFileSync(file);
 }
 
@@ -92,6 +154,15 @@ const CHECKS = {};
 for (const [name, view] of Object.entries(VIEWS)) {
   CHECKS[`picture ${name}`] = {
     query: `${new URLSearchParams({...view.options, time: TIME})}&${view.flags.join('&')}`,
+    folder: folder_of(name),
+    // Before the page, which shows the files it makes
+    before: async (address) => {
+      if (snapshot) {
+        view.qt = await qt_picture(name, view, address);
+      }
+      return `&heights=${encodeURIComponent(`${address}/${HEIGHTS}`)}`
+        + (snapshot && view.flags.includes('shapes') ? `&files=${encodeURIComponent(`${address}/files/`)}` : '');
+    },
     async run(page) {
       const drawn = await page.picture();
       if (pictures) {
@@ -101,7 +172,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
       if (!snapshot) {
         return 'drawn';
       }
-      const qt = await qt_picture(name, view);
+      const qt = view.qt;
       if (pictures) {
         writeFileSync(join(pictures, `${name}.qt.png`), qt);
       }
@@ -130,6 +201,20 @@ const drag = async (page, from, to, button = 'left') => {
 const key = async (page, name, code, text) => {
   await page.call('Input.dispatchKeyEvent', {type: 'keyDown', key: name, code, text});
   await page.call('Input.dispatchKeyEvent', {type: 'keyUp', key: name, code});
+};
+/// Fingers from here to there, together
+const fingers = async (page, from, to, steps = 10) => {
+  const at = (s) => from.map(([x, y], id) => ({id, x: x + (to[id][0] - x) * s, y: y + (to[id][1] - y) * s}));
+  await page.call('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: at(0)});
+  for (let k = 1; k <= steps; ++k) {
+    await page.call('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: at(k / steps)});
+    await pause(20);
+  }
+  if (steps > 0) {
+    await pause(200); // still at the end, so that nothing glides on
+  }
+  await page.call('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  await pause(100);
 };
 const START = 'lon=10&lat=50&height=9000000';
 
@@ -194,6 +279,43 @@ Object.assign(CHECKS, {
     await pause(1500);
     say((await state(page)).height < right.height * 0.95, 'Plus did not zoom');
   }},
+  'fingers: one turns the globe, two zoom, turn and tilt it': {query: START, async run(page) {
+    await page.call('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 5});
+    const before = await state(page);
+    await fingers(page, [[500, 350]], [[300, 350]]);
+    const turned = await state(page);
+    say(turned.lon > before.lon + 5, `lon ${before.lon} -> ${turned.lon}`);
+    await fingers(page, [[450, 350], [550, 350]], [[400, 350], [600, 350]]);
+    const nearer = await state(page);
+    say(same(nearer.height / turned.height, 0.5, 0.05), `height ${turned.height} -> ${nearer.height}`);
+    await fingers(page, [[400, 350], [600, 350]], [[500, 250], [500, 450]]);
+    const twisted = await state(page);
+    say(Math.abs(twisted.heading - nearer.heading) > 20, `heading ${twisted.heading}`);
+    await fingers(page, [[450, 450], [550, 450]], [[450, 350], [550, 350]]);
+    const tilted = await state(page);
+    say(tilted.tilt > twisted.tilt + 10, `tilt ${twisted.tilt} -> ${tilted.tilt}`);
+    // Two taps, as a double click
+    for (let k = 0; k < 2; ++k) {
+      await fingers(page, [[500, 350]], [[500, 350]], 0);
+    }
+    await pause(1500);
+    say((await state(page)).height < tilted.height * 0.8, 'two taps did not zoom in');
+  }},
+  'one finger left to the page': {query: `${START}&one-finger`, async run(page) {
+    await page.call('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 5});
+    // More page under the globe, to scroll to
+    await page.run(`document.body.style.height = '3000px'; document.documentElement.style.height = 'auto';
+      document.getElementById('globe').style.flex = '0 0 700px'; 1`);
+    await pause(300);
+    const before = await state(page);
+    await fingers(page, [[500, 500]], [[500, 200]]);
+    const after = await state(page);
+    say(same(after.lat, before.lat) && same(after.lon, before.lon), 'one finger turned the globe');
+    say(await page.run('scrollY') > 50, 'the page did not scroll');
+    await page.run('scrollTo(0, 0)');
+    await fingers(page, [[450, 350], [550, 350]], [[400, 350], [600, 350]]);
+    say((await state(page)).height < before.height * 0.6, 'two fingers did not zoom');
+  }},
   'another size, and a denser screen': {query: START, async run(page) {
     // A density that changes alone is told to a page by a real screen, not by this one
     for (const [width, height, deviceScaleFactor] of [[600, 500, 1], [700, 500, 2], [1200, 400, 1.5]]) {
@@ -234,11 +356,14 @@ const browser = await start_browser(browser_path, flags);
 let failed = 0;
 const wanted = Object.entries(CHECKS).filter(([name]) => !only || name.includes(only));
 const line = async ([name, check]) => {
-  const site = await serve(root, {refuse: (path) => check.refuse && path.startsWith('/data/')});
+  const site = await serve(root, {refuse: (path) => check.refuse && path.startsWith('/data/'),
+    folders: check.folder ? {'/files/': check.folder} : {}, make: heights_tile});
   const start = Date.now();
   let page = null;
   try {
-    page = await browser.open(`${site.address}/index.html?bare&${check.query}`, {width: WIDTH, height: HEIGHT});
+    const more = check.before ? await check.before(site.address) : '';
+    page = await browser.open(`${site.address}/index.html?bare&${check.query}${more}`,
+      {width: WIDTH, height: HEIGHT});
     await page.until('typeof Module === "object" && !!Module.ccall', 'the program');
     await settle(page);
     const note = await check.run(page, site.asked);

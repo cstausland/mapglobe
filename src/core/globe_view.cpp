@@ -430,6 +430,9 @@ void GlobeView::apply_terrain() {
             fetch_geoid(); // the terrain shows once it has come
         }
     }
+    if (layer) {
+        scene_->ground_pending = true; // busy until a frame has asked for its heights
+    }
     scene_->heights.set_layer(std::move(layer), host_.get());
     host_->request_redraw();
 }

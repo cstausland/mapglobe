@@ -258,8 +258,7 @@ void CameraController::stop_animations() {
 void CameraController::cancel() {
     stop_animations();
     follow.reset();
-    mode = MODE_NONE;
-    press_button = 0;
+    end_drag();
 }
 
 std::optional<Vec3> CameraController::ground_point(double x, double y) const {
@@ -450,6 +449,120 @@ void CameraController::wheel(double x, double y, double delta, int modifiers, do
     wheel_y = y;
     wheel_remaining += notches * 0.30;
     listener->camera_changed();
+}
+
+namespace {
+
+// How far fingers move (pixels) before it is decided what they do, and how far they turn
+// before the globe turns with them: nobody pinches without turning a little
+constexpr double FINGERS_DECIDE = 8.0;
+constexpr double FINGERS_TURN = 10.0; // degrees
+
+double finger_distance(const TouchPoint& a, const TouchPoint& b) {
+    return std::max(std::hypot(b.x - a.x, b.y - a.y), 1.0);
+}
+
+double finger_angle(const TouchPoint& a, const TouchPoint& b) {
+    return std::atan2(b.y - a.y, b.x - a.x);
+}
+
+/// What two fingers do, from how each has moved since they came down.
+TwoFingers::Doing fingers_doing(const TwoFingers& f, const TouchPoint& a, const TouchPoint& b) {
+    const double ax = a.x - f.start[0].x;
+    const double ay = a.y - f.start[0].y;
+    const double bx = b.x - f.start[1].x;
+    const double by = b.y - f.start[1].y;
+    const double more = std::max(std::hypot(ax, ay), std::hypot(bx, by));
+    const double less = std::min(std::hypot(ax, ay), std::hypot(bx, by));
+    if (more < FINGERS_DECIDE || (less < 0.3 * more && more < 2.0 * FINGERS_DECIDE)) {
+        return TwoFingers::Doing::undecided; // the other one may still follow
+    }
+    const bool together = ay * by > 0.0 && less > 0.4 * more;
+    const bool upright = std::abs(ay) > 1.5 * std::abs(ax) && std::abs(by) > 1.5 * std::abs(bx);
+    return together && upright ? TwoFingers::Doing::tilting : TwoFingers::Doing::holding;
+}
+
+} // namespace
+
+void CameraController::begin_two_fingers(const TouchPoint& a, const TouchPoint& b) {
+    end_drag();
+    if (!input_enabled) {
+        return;
+    }
+    stop_animations();
+    mode = MODE_TWO_FINGERS;
+    two_fingers = TwoFingers{};
+    two_fingers->start[0] = two_fingers->last[0] = a;
+    two_fingers->start[1] = two_fingers->last[1] = b;
+}
+
+bool CameraController::move_two_fingers(const TouchPoint& a, const TouchPoint& b) {
+    if (mode != MODE_TWO_FINGERS || !two_fingers) {
+        return false;
+    }
+    TwoFingers& f = *two_fingers;
+    if (f.doing == TwoFingers::Doing::undecided) {
+        f.doing = fingers_doing(f, a, b);
+        if (f.doing == TwoFingers::Doing::undecided) {
+            return false;
+        }
+        take_camera();
+        if (f.doing == TwoFingers::Doing::holding) {
+            // The ground that was between them when they came down
+            f.anchor = ground_point((f.start[0].x + f.start[1].x) * 0.5,
+                                    (f.start[0].y + f.start[1].y) * 0.5);
+        } else {
+            f.anchor = centre_ground_point();
+            f.last[0] = a;
+            f.last[1] = b;
+        }
+    }
+    take_camera();
+    if (f.doing == TwoFingers::Doing::tilting) {
+        // As the middle button, but twice as fast (a phone is small): up tilts towards the
+        // horizon
+        const double dy = (a.y + b.y - f.last[0].y - f.last[1].y) * 0.5;
+        const double angle = -dy * std::numbers::pi / camera.view_height;
+        if (follow) {
+            orbit_following(0.0, angle);
+        } else if (f.anchor) {
+            orbit(*f.anchor, 0.0, angle);
+        } else {
+            camera.tilt = std::max(0.0, std::min(175.0, camera.tilt + py::degrees(angle)));
+        }
+    } else {
+        const double log_factor =
+            std::log(finger_distance(a, b) / finger_distance(f.last[0], f.last[1]));
+        double turn = std::remainder(finger_angle(a, b) - finger_angle(f.last[0], f.last[1]),
+                                     2.0 * std::numbers::pi);
+        f.turned += turn;
+        if (!f.turning) {
+            f.turning = std::abs(f.turned) > py::radians(FINGERS_TURN);
+            turn = 0.0;
+        }
+        if (follow) {
+            if (turn != 0.0) {
+                orbit_following(turn, 0.0);
+            }
+            zoom_following(log_factor);
+        } else {
+            if (turn != 0.0 && f.anchor) {
+                orbit(*f.anchor, turn, 0.0);
+            }
+            zoom_toward(f.anchor, log_factor, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
+        }
+    }
+    f.last[0] = a;
+    f.last[1] = b;
+    keep_above_ground();
+    listener->camera_changed();
+    return true;
+}
+
+void CameraController::end_drag() {
+    mode = MODE_NONE;
+    press_button = 0;
+    two_fingers.reset();
 }
 
 bool CameraController::key(const std::string& name, int modifiers, double now) {

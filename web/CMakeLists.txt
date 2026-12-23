@@ -17,7 +17,7 @@ mapglobe_target_options(mapglobe_web)
 # The base layer's coarsest level, compiled in (C23's #embed)
 set_source_files_properties("${PROJECT_SOURCE_DIR}/src/web/base_layer.c" PROPERTIES
     COMPILE_OPTIONS "-std=c23;--embed-dir=${PROJECT_SOURCE_DIR}/data"
-    OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/data/basemaps.json")
+    OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/data/basemaps.json;${PROJECT_SOURCE_DIR}/data/heights.json")
 set(MAPGLOBE_WEB_JS "${PROJECT_SOURCE_DIR}/src/web/globe_web.js")
 target_link_options(mapglobe_web INTERFACE "SHELL:--js-library \"${MAPGLOBE_WEB_JS}\""
     -sALLOW_MEMORY_GROWTH=1)

@@ -117,7 +117,7 @@ python -m http.server 8765 --bind 127.0.0.1 --directory build/web/web
 
 and open http://127.0.0.1:8765/ for the demo page. Its address takes options:
 `?lon=16&lat=64&height=6000000&lit&stars&coastlines` (`demo/web/main.cpp` has them all).
-The program is about 1.8 MB (0.7 MB compressed), against about 24 MB with Qt. It uses no
+The program is about 1.9 MB (0.8 MB compressed), against about 24 MB with Qt. It uses no
 threads, so the site needs no special headers.
 
 An application of its own adds MapGlobe with `MAPGLOBE_BUILD_WEB` on, and links
@@ -135,8 +135,8 @@ An application of its own adds MapGlobe with `MAPGLOBE_BUILD_WEB` on, and links
   to keep its windows off the screen.
 - `tests/web/check.mjs`: the page without Qt in a real browser (Chrome, Chromium or Edge,
   without a window): `node tests/web/check.mjs`, after the `web` preset is built, with
-  Node.js 22 or newer. It tries the mouse, the wheel, the keys, other sizes and data that is
-  not there. `--snapshot build/msvc/qt/Release/mapglobe_snapshot.exe` also holds the page's
+  Node.js 22 or newer. It tries the mouse, the wheel, the keys, fingers, other sizes and
+  data that is not there. `--snapshot build/msvc/qt/Release/mapglobe_snapshot.exe` also holds the page's
   pictures against the ones Qt's globe draws, and `--software` draws without a GPU.
 - `tests/python`: `python -m unittest discover -s tests/python`, with the package built
   (`MAPGLOBE_PYTHON_PATH` names another folder than `build/msvc/python`).

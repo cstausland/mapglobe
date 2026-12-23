@@ -1304,6 +1304,117 @@ void GlobeScene::pointer_leave() {
     set_hovered("", -1);
 }
 
+namespace {
+
+// A finger wavers: this far (pixels) it is still a tap. Two taps this near, in pixels and
+// seconds, are a double click.
+constexpr double TAP_WAVER = 8.0;
+constexpr double TAPS_APART = 30.0;
+constexpr double TAPS_SECONDS = 0.35;
+
+const globe_camera::TouchPoint* finger_of(std::span<const globe_camera::TouchPoint> fingers,
+                                          long long id) {
+    const auto it = std::find_if(fingers.begin(), fingers.end(),
+                                 [id](const auto& finger) { return finger.id == id; });
+    return it != fingers.end() ? &*it : nullptr;
+}
+
+} // namespace
+
+void GlobeScene::touch(std::span<const globe_camera::TouchPoint> fingers) {
+    using Doing = Touch::Doing;
+    constexpr int LEFT = globe_camera::BUTTON_LEFT;
+    globe_camera::TouchPoint& first = touching.fingers[0];
+    globe_camera::TouchPoint& second = touching.fingers[1];
+    if (touching.doing == Doing::editing || touching.doing == Doing::one) {
+        const globe_camera::TouchPoint* finger = finger_of(fingers, first.id);
+        const bool other_joins = touching.doing == Doing::one && fingers.size() > 1;
+        if (finger && !other_joins) {
+            if (!touching.moved && std::hypot(finger->x - touching.start_x,
+                                              finger->y - touching.start_y) <= TAP_WAVER) {
+                return;
+            }
+            touching.moved = true;
+            first = *finger;
+            pointer_move(first.x, first.y);
+            return;
+        }
+        if (!finger) {
+            // Lifted, where it was last (a tap: where it came down)
+            pointer_release(first.x, first.y, LEFT, 0);
+            if (touching.doing == Doing::one && !touching.moved) {
+                touching.tap_time = host.now();
+                touching.tap_x = first.x;
+                touching.tap_y = first.y;
+            }
+            touching.doing = Doing::over;
+        }
+    }
+    if (fingers.empty()) {
+        if (touching.doing == Doing::two) {
+            controller.end_drag();
+        }
+        touching.doing = Doing::nothing;
+        pointer_leave(); // no cursor stays behind
+        return;
+    }
+    if (touching.doing == Doing::editing) {
+        return; // the others wait for the one with the handle
+    }
+    if (fingers.size() > 1) {
+        const globe_camera::TouchPoint* a = finger_of(fingers, first.id);
+        const globe_camera::TouchPoint* b = finger_of(fingers, second.id);
+        if (touching.doing == Doing::two && a && b) {
+            first = *a;
+            second = *b;
+            if (controller.move_two_fingers(first, second)) {
+                host.request_redraw();
+            }
+            return;
+        }
+        first = fingers[0];
+        second = fingers[1];
+        touching.doing = Doing::two;
+        controller.begin_two_fingers(first, second);
+        return;
+    }
+    // One finger: the first to come down, or the one that is left
+    const bool left_over = touching.doing != Doing::nothing;
+    const double now = host.now();
+    first = fingers[0];
+    touching.start_x = first.x;
+    touching.start_y = first.y;
+    touching.moved = left_over;
+    touching.doing = Doing::one;
+    if (left_over) {
+        controller.end_drag();
+        controller.press(first.x, first.y, LEFT, 0, now);
+        controller.moved = true; // no click when it is lifted
+    } else if (now - touching.tap_time < TAPS_SECONDS &&
+               std::hypot(first.x - touching.tap_x, first.y - touching.tap_y) < TAPS_APART) {
+        touching.tap_time = -1e9;
+        touching.moved = true; // this one is no first tap
+        pointer_double_click(first.x, first.y, LEFT, 0);
+        if (handle_drag_active() || ruler_end > 0) { // on a handle: a second press
+            touching.doing = Doing::editing;
+            touching.moved = false;
+        }
+    } else if (pointer_press(first.x, first.y, LEFT, 0)) {
+        touching.doing = Doing::editing;
+    }
+}
+
+void GlobeScene::touch_cancel() {
+    if (touching.doing == Touch::Doing::editing) {
+        cancel_handle_drag();
+        ruler_end = 0;
+        ruler_dragging = false;
+    }
+    controller.end_drag();
+    touching.doing = Touch::Doing::nothing;
+    pointer_leave();
+}
+
 // ----------------------------------------------------------------- picking
 
 std::pair<std::string, long long> GlobeScene::object_at(double x, double y) const {
