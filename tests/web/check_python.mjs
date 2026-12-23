@@ -65,6 +65,17 @@ async function start_program(name, bare) {
 const settle = async (python) =>
   say(await python.run(`globe.settle(${software ? 120000 : 30000})`), 'the globe did not settle');
 
+/// Asks until the answer is a right one, and gives the last: a slow computer takes its time
+async function until(ask, right) {
+  const start = Date.now();
+  let answer = await ask();
+  while (!right(answer) && Date.now() - start < (software ? 60000 : 10000)) {
+    await pause(50);
+    answer = await ask();
+  }
+  return answer;
+}
+
 async function qt_picture(scene) {
   const folder = join(temporary, `qt ${scene}`);
   mkdirSync(folder, {recursive: true});
@@ -115,14 +126,10 @@ for (const scene of ['objects', 'night', 'maps']) {
 }
 
 const heard = async (python, name) => {
-  for (let k = 0; k < 60; ++k) {
-    const all = await python.run(`[[None if isinstance(v, float) and math.isnan(v) else v for v in h] for h in heard if h[0] == "${name}"]`);
-    if (all.length > 0) {
-      return all;
-    }
-    await pause(50);
-  }
-  throw new Error(`${name} was not heard`);
+  const all = await until(() => python.run(`[[None if isinstance(v, float) and math.isnan(v) else v for v in h] for h in heard if h[0] == "${name}"]`),
+    (calls) => calls.length > 0);
+  say(all.length > 0, `${name} was not heard`);
+  return all;
 };
 const click = async (page, x, y, more = {}) => {
   await mouse(page, 'mouseMoved', x, y);
@@ -161,9 +168,9 @@ h[1] == "" and math.isnan(h[2]) and h[4] == (3, 3)`), 'the menu is asked for at 
     const turned = await python.run('globe.view_state()');
     say(turned.lon > 15, `Python has lon ${turned.lon} after the drag`);
     // A flight, and Python hears where it is on the way
-    await python.run('globe.fly_to(60.0, 10.0, 8e6, duration=1.0)');
-    await pause(500);
-    const between = await python.run('globe.view_state()["lon"]');
+    await python.run(`globe.fly_to(60.0, 10.0, 8e6, duration=${software ? 10 : 1}.0)`);
+    const between = await until(() => python.run('globe.view_state()["lon"]'), 
+      (lon) => lon > turned.lon + 1 && lon < 59); // until the page says, it is where the flight goes
     say(between > turned.lon + 1 && between < 59, `on the way Python has lon ${between}`);
     await settle(python);
     say(same(await python.run('globe.view_state()["lon"]'), 60, 1e-3), 'the flight did not arrive');
@@ -172,7 +179,7 @@ h[1] == "" and math.isnan(h[2]) and h[4] == (3, 3)`), 'the menu is asked for at 
     await settle(python);
     const left = await python.run('globe.view_state()');
     await page.call('Page.reload');
-    await pause(500);
+    say(await until(() => python.run('globe._last_page'), (last) => last === 2) === 2, 'the page did not come again');
     await settle(python);
     const again = await python.run('globe.view_state()');
     say(same(left.lon, again.lon, 1e-6) && same(left.height, again.height, 1), `${left.lon} -> ${again.lon}`);
@@ -192,8 +199,7 @@ globe.set_handles([("h", 10.0, 50.0, "square")])`);
     await click(page, 400, 350);
     await click(page, 600, 350);
     await heard(python, 'rulerChanged');
-    await pause(300);
-    const ruler = await python.run('globe.ruler()');
+    const ruler = await until(() => python.run('globe.ruler()'), (r) => r !== null && r[4] > 1e6);
     say(ruler !== null && ruler[4] > 1e6 && ruler[4] < 5e6, `Python's ruler: ${ruler}`);
   },
   'many moves a second': async (python, open) => {
@@ -245,21 +251,23 @@ time.perf_counter() - start`);
     const view = () => python.run('globe.view_state()');
     const before = await view();
     await press('Zoom in');
-    await pause(1200);
+    await until(view, (v) => v.height < before.height * 0.9);
+    await settle(python);
     const nearer = await view();
     say(nearer.height < before.height * 0.9, `${before.height} -> ${nearer.height}`);
     await press('Zoom out');
-    await press('North up');
-    await pause(1500);
-    const north = await view();
-    say(same(Math.min(north.heading, 360 - north.heading), 0, 0.01), `heading ${north.heading}`);
-    say(north.height > nearer.height * 1.05, `zoomed out to ${north.height}`);
+    const farther = await until(view, (v) => v.height > nearer.height * 1.05);
+    say(farther.height > nearer.height * 1.05, `zoomed out to ${farther.height}`);
+    await press('North up'); // it ends a zoom that is on its way
+    const is_north = (v) => same(Math.min(v.heading, 360 - v.heading), 0, 0.01);
+    const north = await until(view, is_north);
+    say(is_north(north), `heading ${north.heading}`);
     await press('What is shown');
     for (const name of ['Lighting', 'Stars', 'Coastlines']) {
       await press(name);
     }
+    say(await until(() => python.run('globe.lighting() and globe.stars() and not globe.terrain()'), (told) => told), 'Python was not told');
     await settle(python);
-    say(await python.run('globe.lighting() and globe.stars() and not globe.terrain()'), 'Python was not told');
     const checked = () => page.run('[...document.querySelectorAll(".controls [aria-label=\\"The globe\\"] input")].map((b) => b.checked).join()');
     say(await checked() === 'true,false,true,true', `the switches: ${await checked()}`);
     keep('panel', await page.picture());
@@ -269,7 +277,7 @@ time.perf_counter() - start`);
     for (const type of ['keyDown', 'keyUp']) {
       await page.call('Input.dispatchKeyEvent', {type, key: 'l', code: 'KeyL'});
     }
-    await pause(500);
+    await until(checked, (boxes) => boxes === 'false,false,false,true');
     say(await checked() === 'false,false,false,true', `the switches: ${await checked()}`);
     say(await python.run('not globe.lighting()'), 'Python was not told of the key');
     await click(page, 300, 600);
@@ -431,7 +439,7 @@ const check = async ([name, run]) => {
       pages.push(await browser.open(python.address, SIZE));
       const count = pages.length;
       while (await python.run('globe.page_count()') < count) {
-        say(Date.now() - start < 60000, `the page did not come: ${pages.at(-1).said.join('; ')}`);
+        say(Date.now() - start < (software ? 150000 : 60000), `the page did not come: ${pages.at(-1).said.join('; ')}`);
         await pause(50);
       }
       return pages.at(-1);
