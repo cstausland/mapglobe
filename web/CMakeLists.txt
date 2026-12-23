@@ -31,7 +31,7 @@ target_link_options(mapglobe_page PRIVATE --no-entry -sENVIRONMENT=web -sMODULAR
     -sEXPORTED_RUNTIME_METHODS=ccall,HEAPU8 -sEXPORTED_FUNCTIONS=_malloc,_free)
 set_target_properties(mapglobe_page PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/page")
-foreach(file index.html globe_page.js)
+foreach(file index.html globe_controls.js globe_page.js)
     add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/page/${file}"
         COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/page/${file}"
                 "${CMAKE_CURRENT_BINARY_DIR}/page/${file}"

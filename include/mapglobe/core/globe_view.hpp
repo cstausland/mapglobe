@@ -231,6 +231,8 @@ public:
     /// Natural Earth 1:50m coastlines (bundled).
     void set_coastlines(bool on, const std::string& colour = "#c0304050", double width = 1.0);
     /// Meridians and parallels, dashed, every 30 to 1 degrees depending on the zoom.
+    /// Whether the coastlines are on.
+    bool coastlines() const { return coastlines_on_; }
     void set_graticule(bool on);
 
     // objects

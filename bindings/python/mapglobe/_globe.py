@@ -6,12 +6,14 @@ import os
 import queue
 import sys
 import threading
+import time
 import traceback
 import urllib.parse
 import weakref
 
 from mapglobe import _core
 from mapglobe._calls import GlobeCalls
+from mapglobe._window import in_notebook, is_interactive, notebook_html, open_window
 
 _FOLDER = os.path.dirname(os.path.abspath(__file__))
 _DATA = os.path.join(_FOLDER, "data")
@@ -92,20 +94,25 @@ def _run_events(events):
 
 
 class Globe(GlobeCalls):
-    """A 3D globe that a web browser draws. Open its url in one:
+    """A 3D globe that a web browser draws, in a window of its own or in a notebook's cell:
 
         globe = mapglobe.Globe()
         globe.add_object(mapglobe.LabelItem(10.75, 59.91, "Oslo"), "oslo")
         globe.objectClicked.connect(print)
-        webbrowser.open(globe.url)
+        globe.show()
 
     Everything can be called before the page is open, and a page that is loaded again shows
     the globe as it was. The calls and the signals are those of mapglobe.qt's GlobeWidget,
     except for what needs files or folders of tiles on this computer. The signals tell what
     the user does; what is connected is called from a thread of the globe's own, one call at
-    a time."""
+    a time.
 
-    def __init__(self):
+    controls: a small panel on the globe, with buttons to zoom, turn north up and fill the
+    screen, and switches for the lighting, the terrain, the stars and the coastlines."""
+
+    def __init__(self, controls=True):
+        self._controls = bool(controls)
+        self._coastline_look = ("#c0304050", 1.0)  # set_coastlines()'s colour and width
         self.globe = _core.RemoteGlobe(_data_text("basemaps.json"), _data_text("heights.json"))
         self.attribution_overlay = False
         self.viewChanged = Signal()  # ()
@@ -133,6 +140,54 @@ class Globe(GlobeCalls):
         self._closed = False
 
     # ------------------------------------------------------------- the page
+
+    def show(self, width=None, height=None, window=None, block=None):
+        """Show the globe: in a notebook in the cell, which can be dragged taller, and
+        elsewhere in a window of its own (Chrome's, Edge's, Brave's or Chromium's, or else a
+        tab of the user's browser). It can be shown in several places.
+
+        width, height: in pixels; None: 1000 x 700, and in a notebook as wide as the cell and
+        500 high. window: True for a window from a notebook too.
+
+        block: wait until the window is closed. None: when a script runs, which would end
+        otherwise, and the globe with it; not in a notebook or where someone types.
+        False for a script that goes on itself (wait() waits later). RuntimeError when no
+        browser shows the globe within a minute."""
+        if in_notebook() and not window:
+            from IPython.display import display
+            display({"text/html": notebook_html(self.url, width, height or 500),
+                     "text/plain": repr(self)}, raw=True)
+            return
+        self.url  # the server
+        before = self._last_page
+        open_window(self._server.ticket(), width or 1000, height or 700)
+        if block or (block is None and not is_interactive()):
+            self._wait(before)
+
+    def _repr_html_(self):
+        """A globe that is a notebook cell's value is shown."""
+        return notebook_html(self.url, None, 500) if in_notebook() else None
+
+    def wait(self):
+        """Wait until no page shows the globe any longer: its windows are closed. RuntimeError
+        when none has come within a minute. Not from what a signal calls."""
+        self._wait(0)
+
+    def _wait(self, before):
+        """wait(), for the pages after this number."""
+        start = seen = time.monotonic()
+        while not self._closed:
+            with self._changed:
+                # Short waits: Ctrl+C is heard between them
+                self._changed.wait(0.1)
+                count, came = len(self._pages), self._last_page > before
+            now = time.monotonic()
+            if count:
+                seen = now
+            elif came and now - seen > 1.5:  # longer than a page takes to load again
+                return
+            elif not came and now - start > 60.0:
+                raise RuntimeError("no browser has shown the globe: open its url in one")
 
     @property
     def url(self):
@@ -171,7 +226,7 @@ class Globe(GlobeCalls):
         self._events = queue.SimpleQueue()
         threading.Thread(target=_run_events, args=(self._events,), name="mapglobe signals",
                          daemon=True).start()
-        self._server = GlobeServer(files, open_page, page_gone, take_report)
+        self._server = GlobeServer(files, self._controls, open_page, page_gone, take_report)
 
     def page_count(self):
         """How many pages show the globe now."""
@@ -252,6 +307,9 @@ class Globe(GlobeCalls):
 
     def _event(self, name, said):
         """[(signal, arguments)] for one of the page's events (web/page/main.cpp)."""
+        if name in ("lighting", "terrain", "stars", "coastlines"):  # the panel's switches
+            getattr(self, "set_" + name)(bool(said[0]))
+            return []
         if name in ("ruler_changed", "ruler_enabled_changed"):
             on, step, *points = said
             self.globe.page_ruler(on, step, [float(p or 0.0) for p in points])
@@ -331,6 +389,13 @@ class Globe(GlobeCalls):
             self.globe.set_file(path, body)
             self._sent_files[path] = (about.st_mtime_ns, about.st_size)
         return body
+
+    def set_coastlines(self, on, colour=None, width=None):
+        """colour and width: None keeps them ("#c0304050" and 1 at first)."""
+        old_colour, old_width = self._coastline_look
+        look = (colour or old_colour, old_width if width is None else width)
+        self.globe.set_coastlines(on, *look)
+        self._coastline_look = look
 
     def load_basemaps(self, tile_sets):
         """Make tile sets available to set_layers(): a dict name -> entry as in a

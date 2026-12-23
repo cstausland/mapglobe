@@ -1,7 +1,7 @@
 """The Python side of tests/web/check_python.mjs.
 
     python python_globe.py picture <scene> <file.png> <folder>    Qt's globe draws the scene
-    python python_globe.py serve <folder>                         mapglobe.Globe
+    python python_globe.py serve <folder> [bare]                  mapglobe.Globe
 
 serve prints the globe's address, and then runs each line it is given (JSON: a piece of
 Python, with `globe`, `heard` and `show(scene)`), answering with the value of its last line as
@@ -142,9 +142,9 @@ def picture(scene, path, folder):
     del globe, app
 
 
-def serve(folder):
+def serve(folder, bare=""):
     make_files(folder)
-    globe = mapglobe.Globe()
+    globe = mapglobe.Globe(controls=not bare)
     heard = []
     for name in ("objectClicked", "emptyClicked", "doubleClicked", "objectHovered",
                  "contextMenuRequested", "pointClicked", "handleDragged", "handleReleased",
@@ -168,4 +168,4 @@ if __name__ == "__main__":
     if sys.argv[1] == "picture":
         picture(*sys.argv[2:])
     else:
-        serve(sys.argv[2])
+        serve(*sys.argv[2:])

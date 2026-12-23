@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm",
          ".json": "application/json", ".jpg": "image/jpeg", ".png": "image/png",
          ".csv": "text/csv; charset=utf-8"}
-HEARTBEAT_S = 5.0  # so long without calls, and the page is asked whether it is still there
+HEARTBEAT_S = 1.0  # so long without calls, and the page is asked whether it is still there
 MAX_REPORT = 16 << 20
 
 
@@ -38,18 +38,21 @@ class _Handler(BaseHTTPRequestHandler):
 
     def path_asked(self):
         """The address after the secret, or None (and the answer is given) for a stranger."""
-        port = self.server.server_address[1]
-        hosts = ("127.0.0.1:%d" % port, "localhost:%d" % port)
-        origin = self.headers.get("Origin")
         path = self.path.split("?")[0].split("/", 2)
-        if (self.server.closed  # connections made before are still here
-                or self.headers.get("Host") not in hosts
-                or (origin is not None and origin not in ["http://" + h for h in hosts])
-                or len(path) != 3
+        if (self.is_stranger() or len(path) != 3
                 or not hmac.compare_digest(path[1].encode(), self.server.secret.encode())):
             self.answer(404)
             return None
         return path[2]
+
+    def is_stranger(self):
+        """Whether another site asks, or by another name than this computer's own."""
+        port = self.server.server_address[1]
+        hosts = ("127.0.0.1:%d" % port, "localhost:%d" % port)
+        origin = self.headers.get("Origin")
+        return (self.server.closed  # connections made before are still here
+                or self.headers.get("Host") not in hosts
+                or (origin is not None and origin not in ["http://" + h for h in hosts]))
 
     def answer(self, status, body=b"", content_type="text/plain"):
         self.send_response(status)
@@ -64,6 +67,15 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path in self.server.tickets and not self.is_stranger():
+            self.server.tickets.discard(self.path)
+            self.send_response(303)
+            self.send_header("Location", self.server.url)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            return
         path = self.path_asked()
         if path is None:
             return
@@ -88,6 +100,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Globe-Page", str(number))
+            self.send_header("X-Globe-Controls", "1" if self.server.controls else "0")
             self.send_header("Connection", "close")
             self.end_headers()
             while True:
@@ -130,16 +143,19 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class GlobeServer(ThreadingHTTPServer):
-    """files: address -> path. open_page() -> (number, _core.GlobePage), page_gone(number)
-    and take_report(number, report) are called from the server's threads."""
+    """files: address -> path. controls: whether the page has its panel.
+    open_page() -> (number, _core.GlobePage), page_gone(number) and take_report(number, report)
+    are called from the server's threads."""
 
     daemon_threads = True
     block_on_close = False
 
-    def __init__(self, files, open_page, page_gone, take_report):
+    def __init__(self, files, controls, open_page, page_gone, take_report):
         super().__init__(("127.0.0.1", 0), _Handler)
         self.closed = False
         self.files = files
+        self.controls = controls
+        self.tickets = set()
         self.open_page = open_page
         self.page_gone = page_gone
         self.take_report = take_report
@@ -151,6 +167,13 @@ class GlobeServer(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address):
         pass  # a page that went away in the middle of an answer
+
+    def ticket(self):
+        """An address that leads to the page once: a program's arguments, which a browser is
+        given its address in, can be read by the computer's other users."""
+        path = "/open-" + secrets.token_urlsafe(24)
+        self.tickets.add(path)
+        return "http://127.0.0.1:%d%s" % (self.server_address[1], path)
 
     def close(self):
         self.closed = True

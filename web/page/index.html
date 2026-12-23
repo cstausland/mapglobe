@@ -13,6 +13,28 @@
              padding: 8px 14px; border-radius: 6px; background: #202830e0; color: #d8dee4;
              font: 14px system-ui, sans-serif; }
   #message:empty { display: none; }
+  .controls { position: fixed; top: 10px; right: 10px; display: flex; flex-direction: column;
+              border-radius: 6px; background: #202830d8; color: #e4e9ee;
+              font: 13px system-ui, sans-serif; touch-action: manipulation; user-select: none; }
+  .controls button { width: 32px; height: 32px; padding: 6px; border: 0; background: none;
+                     color: inherit; cursor: pointer; border-radius: 6px; }
+  .controls button:hover, .controls button[aria-expanded="true"] { background: #ffffff28; }
+  .controls :focus-visible { outline: 2px solid #7fb4ff; outline-offset: -2px; }
+  .controls svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor;
+                  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .controls .needle { transform-origin: 10px 10px; transition: transform 0.1s linear; }
+  .controls .needle path { stroke: none; fill: currentColor; }
+  .controls .needle .north { fill: #ff6b5e; }
+  .controls .switches { position: absolute; bottom: 0; right: calc(100% + 6px); padding: 6px 12px 6px 8px;
+                        border-radius: 6px; background: inherit; }
+  .controls .switches[hidden] { display: none; }
+  .controls label { display: flex; align-items: center; gap: 6px; padding: 4px 0;
+                    cursor: pointer; white-space: nowrap; }
+  .controls input { margin: 0; width: 16px; height: 16px; accent-color: #4c8dff; }
+  @media (pointer: coarse) {
+    .controls button { width: 44px; height: 44px; padding: 12px; }
+    .controls label { padding: 9px 0; }
+  }
 </style>
 </head>
 <body>

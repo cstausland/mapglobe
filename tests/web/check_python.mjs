@@ -9,7 +9,7 @@
 
 import {spawn} from 'node:child_process';
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
-import {request} from 'node:http';
+import {createServer, request} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {createInterface} from 'node:readline';
@@ -31,10 +31,10 @@ const say = (ok, what) => { if (!ok) { throw new Error(what); } };
 const same = (a, b, off = 1e-9) => Math.abs(a - b) <= off;
 
 /// python_globe.py started; run(code) gives the value of the code's last line
-async function start_program(name) {
+async function start_program(name, bare) {
   const folder = join(temporary, name);
   mkdirSync(folder, {recursive: true});
-  const program = spawn(python, [...python_args, '-B', '-X', 'utf8', PROGRAM, 'serve', folder],
+  const program = spawn(python, [...python_args, '-B', '-X', 'utf8', PROGRAM, 'serve', folder, ...(bare ? ['bare'] : [])],
     {env: {...process.env, MAPGLOBE_WEB_DIR: PAGE}, stdio: ['pipe', 'pipe', 'pipe']});
   let complaints = '';
   program.stderr.on('data', (data) => { complaints += data; });
@@ -226,6 +226,96 @@ time.perf_counter() - start`);
       'a path out of the folder was answered');
     say(await ask(`${inside}events/1`, {'Content-Length': 0}, 'POST') === 400, 'an empty report was taken');
   },
+  'the panel': async (python, open) => {
+    const page = await open();
+    const press = async (label) => {
+      const [x, y] = await page.run(`(() => { const r = [...document.querySelectorAll(".controls button, .controls label")]
+        .find((e) => (e.title || e.textContent) === "${label}").getBoundingClientRect();
+        return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+      await click(page, x, y);
+    };
+    await python.run('globe.fly_to(10.0, 50.0, 6e6, heading=90.0, duration=0.0)');
+    await settle(python);
+    const view = () => python.run('globe.view_state()');
+    const before = await view();
+    await press('Zoom in');
+    await pause(1200);
+    const nearer = await view();
+    say(nearer.height < before.height * 0.9, `${before.height} -> ${nearer.height}`);
+    await press('Zoom out');
+    await press('North up');
+    await pause(1500);
+    const north = await view();
+    say(same(Math.min(north.heading, 360 - north.heading), 0, 0.01), `heading ${north.heading}`);
+    say(north.height > nearer.height * 1.05, `zoomed out to ${north.height}`);
+    await press('What is shown');
+    for (const name of ['Lighting', 'Stars', 'Coastlines']) {
+      await press(name);
+    }
+    await settle(python);
+    say(await python.run('globe.lighting() and globe.stars() and not globe.terrain()'), 'Python was not told');
+    const checked = () => page.run('[...document.querySelectorAll(".controls input")].map((b) => b.checked).join()');
+    say(await checked() === 'true,false,true,true', `the switches: ${await checked()}`);
+    keep('panel', await page.picture());
+    // What Python and the keys change shows there too
+    await python.run('globe.set_stars(False)');
+    await page.run('document.getElementById("globe").focus()');
+    for (const type of ['keyDown', 'keyUp']) {
+      await page.call('Input.dispatchKeyEvent', {type, key: 'l', code: 'KeyL'});
+    }
+    await pause(500);
+    say(await checked() === 'false,false,false,true', `the switches: ${await checked()}`);
+    say(await python.run('not globe.lighting()'), 'Python was not told of the key');
+    await click(page, 300, 600);
+    say(await page.run('document.querySelector(".switches").hidden'), 'the list stays open');
+    await press('Full screen');
+    await page.until('document.fullscreenElement !== null', 'the full screen', 5000);
+    await page.until('document.querySelector("[title=\\"Leave full screen\\"]") !== null', 'the way back', 5000);
+    await press('Leave full screen');
+    await page.until('document.fullscreenElement === null', 'the window again', 5000);
+    say(await python.run('len([h for h in heard if h[0] == "objectClicked"])') === 0, 'a button was a click on the globe');
+  },
+  'a window of its own': async (python) => {
+    // The browser is started as show() does it, but out of sight and with its own profile
+    const profile = join(temporary, 'a-window-of-its-own', 'profile').replaceAll('\\', '/');
+    await python.run(`from mapglobe import _window as w
+start = w.subprocess.Popen
+more = ["--headless=new", "--no-first-run", "--edge-skip-compat-layer-relaunch", "--user-data-dir=${profile}"]
+w.app_browser = lambda: "${browser.path.replaceAll('\\', '/')}"
+w.subprocess.Popen = lambda command, **how: start(command + more, **how)
+globe.show(900, 600, block=False)`);
+    try {
+      await settle(python);
+      const [width, height] = await python.run('[globe._view()["width"], globe._view()["height"]]');
+      say(width > 850 && width <= 900 && height > 500 && height <= 600, `${width} x ${height}`);
+    } finally {
+      await python.run('w._started[0].kill()');
+    }
+    await python.run('w._started[0].wait()\nglobe.wait()'); // comes back: the window is gone
+    say(await python.run('globe.page_count()') === 0, 'a page is left');
+  },
+  'in a notebook': async (python) => {
+    const cell = await python.run('from mapglobe._window import notebook_html\nnotebook_html(globe.url, None, 400)');
+    const notebook = createServer((_, answer) => answer.writeHead(200, {'content-type': 'text/html'})
+      .end(`<!doctype html><body style="margin: 20px">${cell}<p>below</p></body>`));
+    await new Promise((ready) => notebook.listen(0, '127.0.0.1', ready));
+    const page = await browser.open(`http://localhost:${notebook.address().port}/`, SIZE);
+    try {
+      await settle(python);
+      const size = () => python.run('[globe._view()["width"], globe._view()["height"]]');
+      say(`${await size()}` === '960,400', `the globe is ${await size()}`);
+      say(await colours(page, await page.picture()) > 100, 'the picture is empty');
+      await drag(page, [975, 427], [975, 577]);
+      await settle(python);
+      keep('notebook', await page.picture());
+      const taller = await size();
+      say(same(taller[1], 550, 5), `dragged taller, the globe is ${taller}`);
+      return `dragged from 400 to ${taller[1]} pixels high`;
+    } finally {
+      await page.close();
+      notebook.close();
+    }
+  },
   'the program ends': async (python, open) => {
     const page = await open();
     await settle(python);
@@ -245,7 +335,7 @@ const check = async ([name, run]) => {
   const pages = [];
   let python = null;
   try {
-    python = await start_program(name.replaceAll(' ', '-'));
+    python = await start_program(name.replaceAll(' ', '-'), name.startsWith('the scene'));
     const open = async () => {
       pages.push(await browser.open(python.address, SIZE));
       const count = pages.length;

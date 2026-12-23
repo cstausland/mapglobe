@@ -1,6 +1,7 @@
 // A globe on a page, steered by a Python program (mapglobe.Globe): the calls come in one
 // long answer from the program's own small server, and what the user does goes back to it.
 
+import {add_controls} from "./globe_controls.js";
 import make_program from "./mapglobe_page.js";
 
 const REPORT_MS = 100; // how often the globe is looked at for news of itself
@@ -57,6 +58,12 @@ export async function show_globe(canvas, base, say = () => {}) {
     throw new Error(failure);
   }
   const element = document.querySelector(canvas);
+  const asked = []; // of the panel's switches, for the next report
+  const show_view = answer.headers.get("X-Globe-Controls") === "1"
+    ? add_controls(element.parentElement, {
+      key: (name) => { program.ccall("page_key", null, ["string"], [name]); },
+      ask: (name, on) => { asked.push([name, on]); report(); },
+    }) : () => {};
   let applied = 0, told = "", sending = false, again = false, over = false;
 
   const report = async () => {
@@ -69,7 +76,9 @@ export async function show_globe(canvas, base, say = () => {}) {
       again = false;
       const view = program.ccall("page_view", "string", ["number", "number"],
                                  [element.clientWidth, element.clientHeight]);
-      const events = program.ccall("page_events", "string");
+      show_view(JSON.parse(view));
+      const events = JSON.stringify([...JSON.parse(program.ccall("page_events", "string")),
+                                     ...asked.splice(0)]);
       const news = `"applied": ${applied}, "view": ${view}`;
       if (events === "[]" && news === told) {
         break;

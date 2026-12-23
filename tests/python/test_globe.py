@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import urllib.parse
 import weakref
@@ -24,7 +25,8 @@ sys.path.insert(0, os.environ.get("MAPGLOBE_PYTHON_PATH",
 import mapglobe  # noqa: E402
 
 VIEW = {"camera": {"lon": 20.0, "lat": 30.0, "height": 5e6, "heading": 0.0, "tilt": 0.0,
-                   "roll": 0.0, "lit": False},
+                   "roll": 0.0},
+        "shown": {"lighting": False, "terrain": False, "stars": False, "coastlines": False},
         "followed": "", "width": 800, "height": 600, "camera_calls": 0, "busy": False,
         "loading": False, "status": "here", "error": "", "backend": "WebGL 2", "device": "a GPU",
         "device_type": "", "max_texture_size": 8192}
@@ -194,6 +196,82 @@ class GlobeTest(unittest.TestCase):
         self.assertAlmostEqual(self.globe.view_state()["lon"], -70.0)
         page.report(camera_calls=1)
         self.assertAlmostEqual(self.globe.view_state()["lon"], 20.0)
+
+    def test_the_panel_asks(self):
+        self.assertEqual(self.page().answer.headers["X-Globe-Controls"], "1")
+        plain = mapglobe.Globe(controls=False)
+        self.addCleanup(plain.close)
+        without = Page(plain)
+        self.addCleanup(without.close)
+        self.assertEqual(without.answer.headers["X-Globe-Controls"], "0")
+
+        page, globe = self.page(), self.globe
+        globe.set_coastlines(True, "#123456", 2.0)
+        globe.set_coastlines(False)
+        page.report(["lighting", True], ["terrain", True], ["stars", True], ["coastlines", True])
+        self.assertEqual((globe.lighting(), globe.terrain(), globe.stars()), (True, True, True))
+        self.assertIn(b"#123456", page.read()[-60:])  # the coastlines as they were
+        page.report()  # says nothing of them, and changes nothing
+        self.assertTrue(globe.lighting())
+
+    def test_a_window(self):
+        opened = []
+
+        def browser(url, width, height):
+            opened.append((url, width, height))
+            path = urllib.parse.urlsplit(url).path
+            for status in (303, 404):  # the address is good once
+                connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+                connection.request("GET", path)
+                answer = connection.getresponse()
+                self.assertEqual((status, answer.status), (answer.status, status))
+                if status == 303:
+                    self.assertEqual(answer.headers["Location"], self.globe.url)
+                connection.close()
+            page = Page(self.globe)
+            threading.Timer(0.3, lambda: page.report() and page.ask(
+                "POST", "events/%d" % page.number, "null")).start()
+        self.port = urllib.parse.urlsplit(self.globe.url).port
+        with mock.patch("mapglobe._globe.open_window", browser):
+            for _ in range(2):  # the second does not take the first's end for its own
+                start = time.monotonic()
+                self.globe.show(800, block=True)
+                self.assertGreater(time.monotonic() - start, 1.5)
+            self.assertEqual(self.globe.page_count(), 0)
+            self.assertEqual(opened[0][1:], (800, 700))
+            self.assertNotIn(self.globe.url, opened[0][0])
+            with mock.patch("mapglobe._globe.is_interactive", lambda: True):
+                start = time.monotonic()
+                self.globe.show()
+                self.assertLess(time.monotonic() - start, 1.0)
+            self.globe.wait()
+
+    def test_in_a_notebook(self):
+        self.assertIsNone(self.globe._repr_html_())
+        shown = []
+        shell = types.SimpleNamespace(kernel=object())
+        display = types.ModuleType("IPython.display")
+        display.display = lambda data, raw: shown.append(data["text/html"])
+        ipython = types.ModuleType("IPython")
+        ipython.get_ipython, ipython.display = lambda: shell, display
+        with mock.patch.dict(sys.modules, {"IPython": ipython, "IPython.display": display}):
+            self.globe.show()
+            self.globe.show(400, 300)
+            self.assertEqual(shown[0], self.globe._repr_html_())
+            shell.kernel = None  # a terminal
+            self.assertIsNone(self.globe._repr_html_())
+        self.assertIn('src="%s"' % self.globe.url, shown[0])
+        self.assertIn("width: 100%; height: 512px", shown[0])
+        self.assertIn("width: 400px; height: 312px", shown[1])
+
+    def test_browsers(self):
+        from mapglobe import _window
+        path = _window.app_browser()
+        self.assertTrue(path is None or os.path.isfile(path))
+        with mock.patch.object(_window, "app_browser", lambda: None):
+            with mock.patch("webbrowser.open", lambda url: False):
+                with self.assertRaisesRegex(RuntimeError, "no web browser"):
+                    _window.open_window("http://127.0.0.1/", 10, 10)
 
     def test_files_go_along(self):
         page = self.page()

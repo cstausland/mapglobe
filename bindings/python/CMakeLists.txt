@@ -95,7 +95,8 @@ mapglobe_python_files(mapglobe_python_core ""
     "${MAPGLOBE_PACKAGE_SOURCE}/_calls.py"
     "${MAPGLOBE_PACKAGE_SOURCE}/_globe.py"
     "${MAPGLOBE_PACKAGE_SOURCE}/_server.py"
-    "${MAPGLOBE_PACKAGE_SOURCE}/_sqlite_library.py")
+    "${MAPGLOBE_PACKAGE_SOURCE}/_sqlite_library.py"
+    "${MAPGLOBE_PACKAGE_SOURCE}/_window.py")
 mapglobe_python_files(mapglobe_python_core "heights"
     "${MAPGLOBE_PACKAGE_SOURCE}/heights/__init__.py")
 mapglobe_python_files(mapglobe_python_core "data"

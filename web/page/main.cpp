@@ -111,6 +111,7 @@ public:
     mapglobe::web::GlobeView globe;
     Events events;
     std::uint32_t moved = 0; // camera_calls
+    bool lit = false;        // as Python has it
 
     explicit Page(const std::string& canvas) : globe(canvas) {}
     ~Page() override { globe.set_listener(nullptr); }
@@ -154,11 +155,21 @@ EMSCRIPTEN_KEEPALIVE const char* page_apply(const std::uint8_t* bytes, std::size
     }
     page->events.globe = &page->globe;
     page->globe.set_listener(&page->events);
+    page->lit = page->globe.lighting();
     return answer.c_str();
+}
+
+/// Press one of the globe's keys, for a button that does the same.
+EMSCRIPTEN_KEEPALIVE void page_key(const char* name) {
+    page->globe.key(name, 0);
 }
 
 /// What the user has done since the last time: a JSON array.
 EMSCRIPTEN_KEEPALIVE const char* page_events() {
+    if (page->globe.lighting() != page->lit) { // by its key
+        page->lit = page->globe.lighting();
+        page->events.waiting.push_back("[\"lighting\", " + json(page->lit) + "]");
+    }
     answer = "[";
     for (const std::string& event : std::exchange(page->events.waiting, {})) {
         answer += (answer.size() > 1 ? ", " : "") + event;
@@ -180,9 +191,11 @@ EMSCRIPTEN_KEEPALIVE const char* page_view(double width, double height) {
     answer = "{\"camera\": {\"lon\": " + json(c.lon) + ", \"lat\": " + json(c.lat) +
              ", \"height\": " + json(c.height) + ", \"heading\": " + json(c.heading) +
              ", \"tilt\": " + json(c.tilt) + ", \"roll\": " + json(c.roll) +
-             ", \"lit\": " + json(view.lit) + "}, \"followed\": " + json(globe.followed_object()) +
-             ", \"width\": " + json(width) + ", \"height\": " + json(height) +
-             ", \"camera_calls\": " + json(page->moved) +
+             "}, \"shown\": {\"lighting\": " + json(globe.lighting()) +
+             ", \"terrain\": " + json(globe.terrain()) + ", \"stars\": " + json(globe.stars()) +
+             ", \"coastlines\": " + json(globe.coastlines()) +
+             "}, \"followed\": " + json(globe.followed_object()) + ", \"width\": " + json(width) +
+             ", \"height\": " + json(height) + ", \"camera_calls\": " + json(page->moved) +
              ", \"busy\": " + json(globe.is_busy() || globe.frame_waits()) +
              ", \"loading\": " + json(globe.is_loading()) +
              ", \"status\": " + json(globe.status_text()) + ", \"error\": " + json(error) +

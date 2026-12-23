@@ -156,7 +156,7 @@ export async function start_browser(given, flags = []) {
     };
     return page;
   };
-  return {open, stop};
+  return {open, stop, path: program_path};
 }
 
 /// What the browser draws with: the GPU, or the CPU (software)
