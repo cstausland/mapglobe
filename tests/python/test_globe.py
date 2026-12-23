@@ -545,6 +545,30 @@ class GlobeTest(unittest.TestCase):
         self.assertIsNone(gone())
         self.wait(lambda: not thread.is_alive())
 
+    def test_forgotten_in_its_servers_thread(self):
+        # Python may take a globe away in any thread: its server's own does not wait for itself
+        globe = mapglobe.Globe()
+        address = urllib.parse.urlsplit(globe.url)
+        server, thread = globe._server, globe._server.thread
+        collect, answer = gc.collect, server.process_request
+
+        def collect_and_answer(*asked):
+            collect()
+            answer(*asked)
+        server.process_request = collect_and_answer
+        globe.itself = globe
+        gone = weakref.ref(globe)
+        gc.disable()
+        self.addCleanup(gc.enable)
+        del globe, server
+        self.assertIsNotNone(gone())
+        connection = http.client.HTTPConnection(address.hostname, address.port, timeout=10)
+        connection.request("GET", address.path + "there")
+        self.assertEqual(connection.getresponse().status, 404)
+        connection.close()
+        self.assertIsNone(gone())
+        self.wait(lambda: not thread.is_alive())
+
     def test_without_the_page(self):
         os.remove(self.file("index.html"))
         with self.assertRaisesRegex(RuntimeError, "built without it"):

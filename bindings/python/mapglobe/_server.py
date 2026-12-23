@@ -191,6 +191,7 @@ class GlobeServer(ThreadingHTTPServer):
 
     daemon_threads = True
     block_on_close = False
+    timeout = 0.1  # so often it looks whether it is closed
 
     def __init__(self, files, controls, tiles, open_page, page_gone, take_report):
         super().__init__(("127.0.0.1", 0), _Handler)
@@ -205,9 +206,15 @@ class GlobeServer(ThreadingHTTPServer):
         self.take_report = take_report
         self.secret = secrets.token_urlsafe(24)
         self.url = "http://127.0.0.1:%d/%s/" % (self.server_address[1], self.secret)
-        self.thread = threading.Thread(target=self.serve_forever, args=(0.1,),
-                                       name="mapglobe server", daemon=True)
+        self.thread = threading.Thread(target=self._serve, name="mapglobe server", daemon=True)
         self.thread.start()
+
+    def _serve(self):
+        try:
+            while not self.closed:
+                self.handle_request()
+        finally:
+            self.server_close()
 
     def handle_error(self, request, client_address):
         pass  # a page that went away in the middle of an answer
@@ -219,7 +226,9 @@ class GlobeServer(ThreadingHTTPServer):
         self.tickets[path] = more
         return "http://127.0.0.1:%d%s" % (self.server_address[1], path)
 
-    def close(self):
+    def close(self, wait=True):
+        """End it: from now on it answers nobody. wait: until its thread has ended. Not when
+        Python takes a forgotten globe away, which it may do in any thread, this one too."""
         self.closed = True
-        self.shutdown()
-        self.server_close()
+        if wait and threading.current_thread() is not self.thread:
+            self.thread.join(5.0)

@@ -332,12 +332,15 @@ class Globe(GlobeCalls):
 
     def close(self):
         """End the pages' connections and the server. The globe cannot be shown again."""
+        self._end(wait=True)
+
+    def _end(self, wait):
         with self._changed:
             self._closed = True
             server, self._server = self._server, None
             pages = list(self._pages.values())
         if server is not None:
-            server.close()  # first: a page that is let go looks whether it is still there
+            server.close(wait)  # first: a page that is let go looks whether it is still there
             self._events.put(None)
         for page in pages:
             page.close()
@@ -353,7 +356,7 @@ class Globe(GlobeCalls):
     def __del__(self):
         if ((getattr(self, "_server", None) is not None or getattr(self, "_tiles", None))
                 and not sys.is_finalizing()):
-            self.close()
+            self._end(wait=False)
 
     def _open_page(self):
         with self._changed:
