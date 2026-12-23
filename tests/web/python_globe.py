@@ -199,6 +199,7 @@ def serve(folder, bare=""):
         getattr(globe, name).connect(lambda *said, name=name: heard.append([name, *said]))
     names = {"globe": globe, "heard": heard, "np": np, "math": math, "mapglobe": mapglobe,
              "folder": folder, "make_maps": make_maps, "tile": tile,
+             "png": png,
              "show": lambda scene: SCENES[scene](globe, folder)}
     print(json.dumps(globe.url), flush=True)
     for line in sys.stdin:

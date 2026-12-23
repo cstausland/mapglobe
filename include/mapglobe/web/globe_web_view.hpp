@@ -69,6 +69,9 @@ public:
 
     /// A frame has been asked for, and the browser has not drawn it yet.
     bool frame_waits() const { return frame_request_ != 0; }
+    /// Draw a frame at once. The canvas can be read until the page's script gives way: after
+    /// that the browser may empty it.
+    void draw_now() { draw_frame(); }
 
     // The page's events (globe_web.js).
     enum class Mouse { press, move, release, double_click, leave };

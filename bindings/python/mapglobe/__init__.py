@@ -1,4 +1,4 @@
-"""MapGlobe: a 3D globe for Qt, C++ and Python.
+"""MapGlobe: a 3D globe for Python and C++.
 
 This package needs no Qt: the globe, which a web browser draws (Globe), the object items it
 shows, the outlines a 2D map draws for them (map_outline), ready-made outlines (circle,

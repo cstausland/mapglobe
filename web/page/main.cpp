@@ -165,6 +165,11 @@ EMSCRIPTEN_KEEPALIVE void page_key(const char* name) {
     page->globe.key(name, 0);
 }
 
+/// Draw a frame now, for a picture of the canvas.
+EMSCRIPTEN_KEEPALIVE void page_draw() {
+    page->globe.draw_now();
+}
+
 /// What the user has done since the last time: a JSON array.
 EMSCRIPTEN_KEEPALIVE const char* page_events() {
     if (page->globe.lighting() != page->lit) { // by its key

@@ -1,7 +1,8 @@
 # The globe, part by part
 
 The names here are those of `mapglobe::qt::GlobeView` in C++ (`globe_view.hpp`); the
-Python `GlobeWidget` has the same methods ([python.md](python.md)). The headers in
+Python globes, `Globe` and `GlobeWidget`, have the same methods, but for a few
+([python.md](python.md)). The headers in
 `include/mapglobe` describe every part in full. Most of these calls need no Qt: they are
 those of `mapglobe::globe_view::GlobeView`, which the Qt view derives from (*Another
 platform's view*, at the end).
@@ -31,7 +32,8 @@ entries in a `basemaps.json`, in a tiles folder:
 ```
 
 `GlobeWidget(tiles_dir, "osm")` shows it on top, and `load_basemaps(tiles_dir)` and
-`set_layers(names)` change what is shown; each layer has `set_layer_visible`,
+`set_layers(names)` change what is shown (Python's `Globe` has `load_basemaps(folder)` and
+`set_basemap("osm")`); each layer has `set_layer_visible`,
 `set_layer_opacity` and `set_layer_shading`. The URL takes `{z}`, `{x}` and `{y}` (row 0
 the top), `{-y}` (row 0 the bottom, as TMS), `{s}` (one of the `subdomains`) and
 `{apikey}` (an application gives the key, `TileSet::api_key`). Downloads go into the tile

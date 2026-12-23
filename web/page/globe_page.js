@@ -44,6 +44,50 @@ async function* pieces(reader) {
   }
 }
 
+/// Make these calls (whole messages); what failed, or "".
+function apply(program, calls) {
+  const at = program._malloc(calls.length);
+  program.HEAPU8.set(calls, at);
+  const failed = program.ccall("page_apply", "string", ["number", "number"], [at, calls.length]);
+  program._free(at);
+  return failed;
+}
+
+/// Draw the globe once, in the size the program asks for, and send it the picture
+/// (Globe.picture). id: the picture's, in the page's address.
+export async function draw_picture(canvas, base, id) {
+  const address = `${base}pictures/${id}`;
+  const send = (body) => fetch(address, {method: "POST", body});
+  try {
+    const [answer, program] = await Promise.all([fetch(address), make_program()]);
+    const {width, height, time} = JSON.parse(answer.headers.get("X-Globe-Picture"));
+    const element = document.querySelector(canvas);
+    element.style.width = `${width}px`;
+    element.style.height = `${height}px`;
+    const failure = program.ccall("page_start", "string", ["string", "string"], [canvas, `${base}data/`])
+      || apply(program, new Uint8Array(await answer.arrayBuffer()));
+    if (failure) {
+      throw new Error(failure);
+    }
+    const end = performance.now() + time;
+    const ready = () => element.width === width && element.height === height
+      && !JSON.parse(program.ccall("page_view", "string", ["number", "number"], [width, height])).busy;
+    let quiet = 0; // times in a row
+    while (quiet < 2 && performance.now() < end) {
+      await new Promise((done) => setTimeout(done, 30));
+      quiet = ready() ? quiet + 1 : 0;
+    }
+    program.ccall("page_draw");
+    const picture = await new Promise((done) => element.toBlob(done, "image/png"));
+    if (!picture) {
+      throw new Error("the browser gave no picture");
+    }
+    await fetch(address, {method: "POST", body: picture, headers: {"X-Globe-Whole": quiet < 2 ? "0" : "1"}});
+  } catch (error) {
+    await send(`failed: ${error.message}`);
+  }
+}
+
 /// Show the globe on the canvas this CSS selector finds. base: the server's address, ending
 /// in "/". say(text) shows a message to the user ("": none).
 export async function show_globe(canvas, base, say = () => {}) {
@@ -102,10 +146,7 @@ export async function show_globe(canvas, base, say = () => {}) {
 
   try {
     for await (const piece of pieces(answer.body.getReader())) {
-      const at = program._malloc(piece.length);
-      program.HEAPU8.set(piece, at);
-      const failed = program.ccall("page_apply", "string", ["number", "number"], [at, piece.length]);
-      program._free(at);
+      const failed = apply(program, piece);
       if (failed) {
         console.error(failed);
       }

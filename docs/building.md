@@ -11,7 +11,8 @@
 | `shaders`, `data` | the shaders' GLSL, and the bundled data: the basemaps' list, Natural Earth's tiles and coastlines, the geoid's grid, the stars, the height sources |
 | `bindings/python` | the Python package: `mapglobe._core` (the objects and the height layer) and `mapglobe.qt._qt` (`GlobeView`), pybind11 modules, with the Python files over them |
 | `demo` | `mapglobe_demo`: the demo window; `demo/web`: the demo page without Qt |
-| `tools` | `mapglobe_snapshot`: the globe offscreen to a PNG; `mapglobe_tiles`: the tile store's tools ([tile-store.md](tile-store.md), section 6); `demo_objects.hpp`, `demo_volume.hpp` and `demo_moving.hpp`, the demo's test objects; `check_flat_look.py`; the scripts that made the bundled data; `ci`, for the wheels |
+| `tools` | `mapglobe_snapshot`: the globe offscreen to a PNG; `mapglobe_tiles`: the tile store's tools ([tile-store.md](tile-store.md), section 6); `demo_objects.hpp`, `demo_volume.hpp` and `demo_moving.hpp`, the demo's test objects; `check_flat_look.py`; the scripts that made the bundled data; `run_notebook.py`; `ci`, for the wheels |
+| `examples` | a Jupyter notebook for the Python package, `globe.ipynb`, saved with its pictures |
 | `tests` | doctest tests (`mapglobe_tests`). `case_runner.*` runs the shared cases in `tests/cases`; `calls_*.cpp` list each module's functions. `tests/qt`: `mapglobe_qt_tests`, the Qt layer's tests. `tests/python`: the Python package's tests. `tests/reference`: reference images |
 | `third_party` | nlohmann/json, doctest, earcut.hpp, Clipper2, GeographicLib's geodesic routines, LodePNG, cgltf and SQLite (`third_party/README.md`) |
 
@@ -152,7 +153,11 @@ An application of its own adds MapGlobe with `MAPGLOBE_BUILD_WEB` on, and links
   such a build by hand, set `MAPGLOBE_WEB_DIR` to `build/web/web/page`.
 - `tests/python`: `python -m unittest discover -s tests/python`, with the package built
   (`MAPGLOBE_PYTHON_PATH` names another folder than `build/msvc/python`).
-  Those that need PySide6 are left out without it.
+  Those that need PySide6 are left out without it. `test_notebook.py` runs the notebook of
+  `examples` (it needs the page, and Chrome, Edge, Brave or Chromium, and fetches some map
+  tiles).
+- `tools/run_notebook.py examples/globe.ipynb` runs the notebook without Jupyter and saves its
+  pictures in it. Do that after a change to the notebook: GitHub shows the saved ones.
 - `tools/check_flat_look.py` renders nine views of the flat look on WARP (Direct3D 11 in
   software) and compares them pixel by pixel with `tests/reference/flat_look`. The flat
   look must stay the same to the pixel.

@@ -401,6 +401,73 @@ class GlobeTest(unittest.TestCase):
         self.assertIn("width: 100%; height: 512px", shown[0])
         self.assertIn("width: 400px; height: 312px", shown[1])
 
+    def test_pictures(self):
+        png = b"\x89PNG a picture"
+        test = self
+
+        class Browser:
+            """A hidden browser, whose page sends self.sends."""
+            sends, whole, ended = png, "1", False
+
+            def __init__(self, url, width, height):
+                split = urllib.parse.urlsplit(url)
+
+                def ask(method, path, body=None, headers=None):
+                    connection = http.client.HTTPConnection(split.netloc, timeout=10)
+                    connection.request(method, path, body, headers or {})
+                    answer = connection.getresponse()
+                    out = answer.status, answer.headers, answer.read()
+                    connection.close()
+                    return out
+                there = urllib.parse.urlsplit(ask("GET", split.path)[1]["Location"])
+                test.assertTrue(there.query.startswith("picture="))
+                address = there.path + "pictures/" + there.query[len("picture="):]
+                status, headers, calls = ask("GET", address)
+                test.assertEqual(status, 200)
+                test.assertIn(b"the label", calls)
+                test.assertEqual(json.loads(headers["X-Globe-Picture"]),
+                                 {"width": width, "height": height, "time": 30000})
+                if self.sends:
+                    test.assertEqual(ask("POST", address, self.sends,
+                                         {"X-Globe-Whole": self.whole})[0], 204)
+                self.address, self.ask = address, ask
+
+            def has_ended(self):
+                return self.ended
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+        self.globe.add_object(mapglobe.LabelItem(10.0, 60.0, "the label"), "label")
+        with mock.patch("mapglobe._globe.HiddenBrowser", Browser):
+            picture = self.globe.picture(300, 200)
+            self.assertEqual((picture._repr_png_(), picture.width, picture.height), (png, 300, 200))
+            self.globe.save_image(self.file("out.png"))
+            with open(self.file("out.png"), "rb") as file:
+                self.assertEqual(file.read(), png)
+            Browser.whole = "0"
+            with self.assertWarnsRegex(UserWarning, "before all its tiles"):
+                self.globe.picture()
+            Browser.sends = b"failed: no WebGL 2"
+            with self.assertRaisesRegex(RuntimeError, "no WebGL 2"):
+                self.globe.picture()
+            Browser.sends, Browser.ended = b"", True
+            with self.assertRaisesRegex(RuntimeError, "drew no picture"):
+                self.globe.picture()
+        self.assertEqual(self.globe.page_count(), 0)
+        self.assertEqual(self.page().ask("GET", "pictures/none")[0], 404)
+        for size in ((0, 10), (10, 9000)):
+            with self.assertRaises(ValueError):
+                self.globe.picture(*size)
+        with self.assertRaisesRegex(ValueError, "PNG"):
+            self.globe.save_image(self.file("out.jpg"))
+        with mock.patch("mapglobe._window.app_browser", lambda shown: None):
+            with self.assertRaisesRegex(RuntimeError, "Chrome, Edge"):
+                self.globe.picture()
+
     def test_browsers(self):
         from mapglobe import _window
         path = _window.app_browser()

@@ -19,7 +19,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "mapglobe"
 dynamic = ["version"]
-description = "A 3D globe for Qt, C++ and Python: imagery, terrain, objects, light and stars"
+description = "A 3D globe for Python and C++, in a window, a Jupyter notebook or a Qt application: imagery, terrain, objects, light and stars"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "third_party/cgltf/LICENSE",
@@ -30,7 +30,8 @@ license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "third_party/cgltf/LICENSE
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24"]
 authors = [{ name = "cstausland" }]
-keywords = ["globe", "3d", "map", "gis", "terrain", "imagery", "qt", "pyside6"]
+keywords = ["globe", "3d", "map", "gis", "terrain", "imagery", "jupyter",
+            "notebook", "qt", "pyside6"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Programming Language :: C++",
@@ -38,7 +39,9 @@ classifiers = [
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
+    "Environment :: Web Environment",
     "Environment :: X11 Applications :: Qt",
+    "Framework :: Jupyter",
     "Topic :: Scientific/Engineering :: GIS",
     "Topic :: Scientific/Engineering :: Visualization",
     "Intended Audience :: Developers",

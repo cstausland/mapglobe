@@ -5,6 +5,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import webbrowser
 
 # The browsers that open a page in a window of its own, without tabs and address
@@ -38,14 +40,15 @@ def _windows_browsers():
                         + program).strip('"')
 
 
-def app_browser():
-    """The path of a browser that can open a window without tabs, or None."""
+def app_browser(shown=True):
+    """The path of a browser that can open a window without tabs, or None. shown: False for
+    one that needs no screen."""
     if sys.platform == "win32":
         found = _windows_browsers()
     elif sys.platform == "darwin":
         found = ("%s/Applications/%s.app/Contents/MacOS/%s" % (home, name, name)
                  for _, _, name, _ in _BROWSERS for home in ("", os.path.expanduser("~")))
-    elif os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+    elif not shown or os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
         found = (shutil.which(command) for *_, commands in _BROWSERS for command in commands)
     else:
         found = ()
@@ -71,6 +74,48 @@ def open_window(url, width, height):
             pass
     if not webbrowser.open(url):
         raise RuntimeError("no web browser was found: open the globe's url in one")
+
+
+class HiddenBrowser:
+    """A browser without a window at an address, with a profile of its own, for a with block.
+    RuntimeError when there is none that can."""
+
+    def __init__(self, url, width, height):
+        browser = app_browser(shown=False)
+        if browser is None:
+            raise RuntimeError("a picture needs Chrome, Edge, Brave or Chromium, and none was "
+                               "found")
+        self.folder = tempfile.mkdtemp(prefix="mapglobe-")
+        options = ["--headless=new", "--user-data-dir=" + self.folder, "--no-first-run",
+                   "--no-default-browser-check", "--disable-extensions",
+                   "--edge-skip-compat-layer-relaunch",  # it would start another, and end
+                   "--force-device-scale-factor=1",
+                   "--enable-unsafe-swiftshader",  # without a GPU; the page is our own
+                   "--window-size=%d,%d" % (width, height)]
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            options.append("--no-sandbox")  # it does not start for root with it (containers)
+        try:
+            self.program = subprocess.Popen(
+                [browser] + options + [url], stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            shutil.rmtree(self.folder, ignore_errors=True)
+            raise RuntimeError("the browser did not start: %s" % e) from None
+
+    def has_ended(self):
+        return self.program.poll() is not None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.program.kill()
+        self.program.wait()
+        for _ in range(20):  # its other processes end a moment after it
+            shutil.rmtree(self.folder, ignore_errors=True)
+            if not os.path.exists(self.folder):
+                return
+            time.sleep(0.1)
 
 
 def _shell():

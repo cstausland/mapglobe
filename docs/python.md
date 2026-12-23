@@ -1,28 +1,120 @@
 # MapGlobe in Python
 
-One package, `mapglobe`, in three parts:
+There are two globes, and two ways to install:
 
-- **`mapglobe`**: the objects (`ShapeItem`, `SphereItem`, `ConeItem`, `ImageItem`,
-  `GridItem`, `ModelItem`, `Grid3DItem`, …), the ready-made outlines and the star
-  catalogue. No Qt.
-- **`mapglobe.qt`**: `GlobeWidget`, a PySide6 `QWidget` with the globe in it, and the
-  objects again, so that one import is enough.
+| | `pip install mapglobe` | `pip install "mapglobe[qt]"` |
+|---|---|---|
+| The globe | `mapglobe.Globe` | that, and `mapglobe.qt.GlobeWidget` |
+| Where it is shown | a window of its own, or a Jupyter notebook's cell | in your PySide6 application's own window, among its other widgets |
+| What draws it | a browser on the computer (WebGL 2) | Qt: Direct3D, Vulkan, Metal or OpenGL |
+| What is installed with it | NumPy | NumPy and PySide6-Essentials (about 80 MB to download) |
+| For | scripts, notebooks, looking at data | desktop applications made with Qt |
+
+**Why two?** Most programs only need to show a globe, and nearly every computer has a browser
+that can draw one. So `Globe`, the standard one, uses that: it is small to install, and works
+in scripts and in notebooks. A globe among the other widgets of a Qt application has to be a
+Qt widget. That needs Qt, which is large, and in the version MapGlobe was built with: PySide6
+6.12. So it is an extra, for those who need it. (Up to 0.4.0, `pip install mapglobe` installed
+PySide6 too. A program that uses `mapglobe.qt` now asks for `mapglobe[qt]`.)
+
+The objects are the same, and so are nearly all the calls. What differs:
+
+| | `Globe` | `GlobeWidget` |
+|---|---|---|
+| Signals | call your function from a thread of the globe's own | Qt's signals, in the GUI thread |
+| Buttons on the globe | a panel; `Globe(controls=False)` leaves it out | none: your application has its own |
+| Maps | `load_basemaps(...)`, `set_basemap(name)` | `GlobeWidget(tiles_dir, name)`, `load_basemaps(tiles_dir)`, `set_layers(names)` |
+| Downloaded tiles | kept by the browser, for as long as it likes | kept in the tiles folder |
+| Terrain from height files of your own | no | yes |
+| Pictures | `picture()`, `save_image(path, width, height)` | `render_image()`, `save_image(path)` |
+| Frames with distances, off the screen | no | `OffscreenGlobe` |
+
+The package has three parts:
+
+- **`mapglobe`**: `Globe`, the objects (`ShapeItem`, `SphereItem`, `ConeItem`, `ImageItem`,
+  `GridItem`, `ModelItem`, `Grid3DItem`, …), the ready-made outlines and the star catalogue.
+- **`mapglobe.qt`**: `GlobeWidget`, a PySide6 `QWidget`, and `OffscreenGlobe`, with the
+  objects again, so that one import is enough. Without PySide6, importing it says what to
+  install.
 - **`mapglobe.heights`**: the height layer: heights of an area or of points, with NumPy
   arrays in and out. No Qt.
-
-`mapglobe.qt` is built against Qt 6.12 and uses the Qt libraries that PySide6 has, so
-PySide6 must have the same minor version: the package asks for PySide6-Essentials 6.12.
-
-## Installing it
-
-```
-pip install mapglobe
-```
 
 The wheels are for Python 3.10 to 3.15 on Windows (x64), Linux (x86-64, glibc 2.34 or
 newer) and macOS (Apple silicon, 14 or newer). Elsewhere, build it (below).
 
-## The widget
+## The globe in a window or a notebook
+
+```python
+import mapglobe
+
+globe = mapglobe.Globe()
+globe.add_object(mapglobe.LabelItem(10.75, 59.91, "Oslo"), "oslo")
+globe.fly_to(10.75, 59.91, 2_000_000)
+globe.objectClicked.connect(print)
+globe.show()
+```
+
+The globe can be changed before it is shown and while it is, from any thread. A page that is
+loaded again shows it as it was, from where the user had turned it.
+
+**In a script**, `show()` opens a window and waits until it is closed, since the globe ends with
+the program. For a script that goes on itself:
+
+```python
+import time
+
+globe.show(block=False)
+for k in range(600):
+    globe.set_object_pose("oslo", 10.75 + 0.001 * k, 59.91)
+    time.sleep(1 / 30)
+globe.wait()                         # until the window is closed
+```
+
+The window is Chrome's, Edge's, Brave's or Chromium's. With only another browser, such as
+Firefox or Safari, the globe opens in a tab of it. It needs WebGL 2, which every browser of
+recent years has.
+
+**In a notebook**, `show()` puts the globe in the cell, and the cells after it go on changing it.
+Drag its lower right corner to make it higher. `show(window=True)` opens a window there too.
+The notebook [examples/globe.ipynb](../examples/globe.ipynb) goes through most of this.
+
+**Python and the browser must be on the same computer.** The page comes from a small server in
+the Python program, which answers only this computer, at an address (`globe.url`) with a secret
+in it. So a notebook on another computer, as in Google Colab or on a JupyterHub, can make
+pictures (`picture()`) if it has a browser, but cannot show the live globe.
+
+**Signals** tell what the user does: `objectClicked`, `emptyClicked`, `objectHovered`,
+`viewChanged`, `handleDragged` and the others of `GlobeWidget` (below). `connect(function)` has
+the function called, from a thread of the globe's own, one call at a time. It may call the
+globe, but not `wait()` or `settle()`. A program with its own GUI passes the news on to its own
+thread.
+
+**Maps.** The bundled Natural Earth map is always there. `load_basemaps` adds others:
+
+```python
+globe.load_basemaps("C:/maps")             # a folder with a basemaps.json or GeoPackages
+globe.load_basemaps("C:/maps/city.gpkg")   # or one GeoPackage of tiles
+globe.load_basemaps({"osm": {...}})        # or entries as in a basemaps.json
+globe.set_basemap("osm")
+```
+
+[The guide](guide.md#tile-sets-and-layers) shows an entry. The user can choose among the maps in
+the panel. Tiles on this computer are looked for first; the browser fetches the others from the
+entry's address, whose site must let pages have them (CORS), as most do. Each call takes the
+place of the one before.
+
+**Pictures.** `globe.picture(width, height)` is the globe as it is now, as a PNG: a notebook
+shows it, `.save(path)` writes it, and `.png` has its bytes. `globe.save_image("oslo.png", 1600,
+900)` does it in one go. A browser out of sight draws it (Chrome, Edge, Brave or Chromium), so
+the globe need not be shown. It takes a few seconds.
+
+`settle()` waits until a page shows everything asked for so far, and `close()` ends the globe;
+`with mapglobe.Globe() as globe:` closes it at the end.
+
+## The widget for Qt
+
+This needs `pip install "mapglobe[qt]"`. `mapglobe.qt` uses the Qt libraries that PySide6
+has, so PySide6 must have the same minor version as the Qt it was built against: 6.12.
 
 ```python
 from PySide6.QtWidgets import QApplication
@@ -44,6 +136,11 @@ globe.fly_to(15.0, 68.0, 80000.0, tilt=50.0)
 globe.show()
 app.exec()
 ```
+
+## Objects
+
+These are the same for both globes. The examples were written with `import mapglobe.qt as mg`;
+for `Globe`, use `import mapglobe as mg`.
 
 The items take their fields as keywords; `help(mg.ShapeItem)` lists them. `map_outline(item)`
 gives what a 2D map draws for an item, and `circle`, `ellipse`, `sector`, `annulus` and
@@ -68,7 +165,8 @@ Its `levels` property gives them back as an array. A pick reports the cell's ind
 Things that move ([the guide](guide.md#things-that-move)) are moved by the application,
 which keeps the time: at each tick of its own timer it sets their poses, the part of each
 track shown, and the time of the sun and the stars if it likes (`set_time`). Here a
-sensor's cone flies a track drawn for its last 90 seconds, the camera following it:
+sensor's cone flies a track drawn for its last 90 seconds, the camera following it, in a Qt
+application (with `Globe`, a loop with `time.sleep` in place of the timer):
 
 ```python
 import numpy as np
@@ -137,10 +235,12 @@ moon = mg.SphereItem(lon, lat, 376_000_000.0, radius=1_737_400.0, pitch=-90.0,
                      image="moon.jpg", colour="")
 ```
 
-`GlobeWidget`'s signals are named as a 2D map widget's often are: `statusChanged`,
+## Signals and calls
+
+The signals of both globes are named as a 2D map widget's often are: `statusChanged`,
 `viewChanged`, `objectClicked`, `objectHovered`, `emptyClicked`, `doubleClicked`,
 `contextMenuRequested`, `pointClicked`, `pointHovered`, `handleDragged`,
-`handleReleased`, `handleClicked`, `rulerChanged` and more. Its methods are those of
+`handleReleased`, `handleClicked`, `rulerChanged` and more. Their methods are those of
 [the guide](guide.md): layers, objects and moving them, handles and the ruler, the camera
 (`fly_to`, `zoom_to_bbox`, `view_state`, `follow_object`, `set_field_of_view`, and
 `set_camera_pose`, `set_camera_input`, `set_max_distance` and `set_star_rotation` for a
@@ -150,11 +250,13 @@ camera the application places), the lit look, the stars, terrain, and `save_imag
 array, or `None`.
 
 The terrain: `set_terrain(True)` takes the heights from the bundled `heights.json` (AWS's
-Terrarium tiles, downloaded as needed), or from the sources given to
+Terrarium tiles, downloaded as needed), or, in the Qt version, from the sources given to
 `set_height_sources` (`mapglobe.heights` sources, or paths of GeoPackages of heights);
 `set_vertical_exaggeration(2.0)` draws the heights twice as high.
 
 ## Off the screen
+
+This is in the Qt version only.
 
 `OffscreenGlobe(width, height, pixel_ratio=1.0)` draws the globe without a window, at a
 size in pixels, from its own camera ([the guide](guide.md#frames-drawn-off-the-screen)). It
@@ -188,7 +290,7 @@ sensor.set_camera_pose(eye, forward, track)         # the top of the frame ahead
 
 ## The height layer
 
-`mapglobe.heights` needs neither Qt nor PySide6. It has the height sources, `prepare`
+`mapglobe.heights` comes with both ways to install, and needs no Qt. It has the height sources, `prepare`
 and `sample`, with NumPy arrays in and out; `sample`, `grid` and `prepare` let other Python
 threads run while they work. It reads packages and caches, and downloads nothing:
 
@@ -210,7 +312,8 @@ raises `OutsideError`. `mh.geoid_height(lon, lat)` gives the bundled geoid's hei
 ## Building it
 
 From a clone, with Qt 6.12 for your compiler and a Python that has PySide6 6.12 and
-NumPy ([building.md](building.md)):
+NumPy ([building.md](building.md), which also says how to build `Globe`'s page, and what is
+built without Qt):
 
 ```
 pip wheel . -C cmake.define.MAPGLOBE_QT_DIR=C:/Qt/6.12.1/msvc2022_64

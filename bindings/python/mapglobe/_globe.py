@@ -4,16 +4,18 @@ import json
 import math
 import os
 import queue
+import secrets
 import sys
 import threading
 import time
 import traceback
 import urllib.parse
+import warnings
 import weakref
 
 from mapglobe import _core
 from mapglobe._calls import GlobeCalls
-from mapglobe._window import in_notebook, is_interactive, notebook_html, open_window
+from mapglobe._window import HiddenBrowser, in_notebook, is_interactive, notebook_html, open_window
 
 _FOLDER = os.path.dirname(os.path.abspath(__file__))
 _DATA = os.path.join(_FOLDER, "data")
@@ -45,6 +47,47 @@ class Signal:
                 function(*said)
             except Exception:  # one that fails does not stop the others, or the globe
                 traceback.print_exc()
+
+
+class Picture:
+    """A picture of a globe (Globe.picture): png, the bytes of a PNG file, and its width and
+    height. A notebook shows it."""
+
+    def __init__(self, png, width, height):
+        self.png = png
+        self.width = width
+        self.height = height
+
+    def save(self, path):
+        """Write it to a PNG file."""
+        if os.path.splitext(os.fspath(path))[1].lower() != ".png":
+            raise ValueError("pictures are saved as PNG files, .png: %s" % path)
+        with open(path, "wb") as file:
+            file.write(self.png)
+
+    def _repr_png_(self):
+        return self.png
+
+    def __repr__(self):
+        return "<a picture of a globe, %d x %d>" % (self.width, self.height)
+
+
+class _Wanted:
+    """A picture that a hidden page is to draw. calls: what brings its globe to this state."""
+
+    def __init__(self, calls, width, height, time_ms):
+        self.calls = calls
+        self.width = width
+        self.height = height
+        self.time_ms = time_ms
+        self.body = b""
+        self.whole = False
+        self.came = threading.Event()
+
+    def take(self, body, whole):
+        self.body = body
+        self.whole = whole
+        self.came.set()
 
 
 def _page_folder():
@@ -231,6 +274,45 @@ class Globe(GlobeCalls):
                          daemon=True).start()
         self._server = GlobeServer(files, self._controls, self._tiles,
                                    open_page, page_gone, take_report)
+
+    def picture(self, width=1000, height=700, timeout_ms=30000):
+        """The globe as it is now, from where the user or the program has turned it, as a
+        Picture, width x height pixels: a notebook shows it, and save() writes it to a file.
+
+        A browser without a window draws it (Chrome, Edge, Brave or Chromium; RuntimeError
+        without one), so the globe need not be shown, and the panel is not in it. After
+        timeout_ms it is taken as it is, with a warning that tiles were still on their way."""
+        width, height = int(width), int(height)
+        if not (1 <= width <= 8192 and 1 <= height <= 8192):
+            raise ValueError("a picture is 1 to 8192 pixels wide and high")
+        self.url  # the server
+        page = self.globe.open_page()  # for its first message: the whole state
+        calls = page.take(0.0)
+        page.close()
+        wanted = _Wanted(calls, width, height, timeout_ms)
+        server, number = self._server, secrets.token_urlsafe(16)
+        server.pictures[number] = wanted
+        try:
+            with HiddenBrowser(server.ticket("?picture=" + number), width, height) as browser:
+                end = time.monotonic() + timeout_ms / 1000.0 + 60.0  # to start, and to draw
+                while not wanted.came.wait(0.1):  # short waits: Ctrl+C is heard between them
+                    if self._closed:
+                        raise RuntimeError("the globe is closed")
+                    if browser.has_ended() or time.monotonic() > end:
+                        raise RuntimeError("the hidden browser drew no picture")
+        finally:
+            server.pictures.pop(number, None)
+        if not wanted.body.startswith(b"\x89PNG"):
+            raise RuntimeError("the picture " + wanted.body.decode("utf-8", "replace"))
+        if not wanted.whole:
+            warnings.warn("the picture was taken before all its tiles were there", stacklevel=2)
+        return Picture(wanted.body, width, height)
+
+    def save_image(self, path, width=1000, height=700):
+        """Write picture() to a PNG file."""
+        if os.path.splitext(os.fspath(path))[1].lower() != ".png":
+            raise ValueError("pictures are saved as PNG files, .png: %s" % path)
+        self.picture(width, height).save(path)
 
     def page_count(self):
         """How many pages show the globe now."""

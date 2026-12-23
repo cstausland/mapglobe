@@ -21,6 +21,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm":
 TILE = re.compile(r"tiles/(\d{1,9})/(\d{1,2})/(\d{1,9})/(\d{1,9})\.\w*", re.ASCII)  # set/z/y/x
 HEARTBEAT_S = 1.0  # so long without calls, and the page is asked whether it is still there
 MAX_REPORT = 16 << 20
+MAX_PICTURE = 512 << 20
 
 
 def files_under(folder, prefix=""):
@@ -58,12 +59,14 @@ class _Handler(BaseHTTPRequestHandler):
                 or self.headers.get("Host") not in hosts
                 or (origin is not None and origin not in ["http://" + h for h in hosts]))
 
-    def answer(self, status, body=b"", content_type="text/plain"):
+    def answer(self, status, body=b"", content_type="text/plain", more=()):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
+        for name in more:
+            self.send_header(name, more[name])
         # Tile servers may ask which site wants their tiles; the secret stays here
         self.send_header("Referrer-Policy", "strict-origin")
         if status >= 400:
@@ -73,9 +76,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path in self.server.tickets and not self.is_stranger():
-            self.server.tickets.discard(self.path)
+            location = self.server.url + self.server.tickets.pop(self.path)
             self.send_response(303)
-            self.send_header("Location", self.server.url)
+            self.send_header("Location", location)
             self.send_header("Content-Length", "0")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
@@ -88,6 +91,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_calls()
         elif path == "there":
             self.answer(200)
+        elif path.startswith("pictures/"):
+            self.send_wanted(path)
         elif path.startswith("tiles/"):
             self.send_tile(path)
         elif (path or "index.html") in self.server.files:
@@ -98,6 +103,16 @@ class _Handler(BaseHTTPRequestHandler):
                                              "application/octet-stream"))
         else:
             self.answer(404)
+
+    def send_wanted(self, path):
+        """What a picture is to show, and its size."""
+        wanted = self.server.pictures.get(path[len("pictures/"):])
+        if wanted is None:
+            self.answer(404)
+            return
+        self.answer(200, wanted.calls, "application/octet-stream",
+                    {"X-Globe-Picture": json.dumps({"width": wanted.width, "height": wanted.height,
+                                                    "time": wanted.time_ms})})
 
     def send_tile(self, path):
         found = TILE.fullmatch(path)
@@ -142,10 +157,17 @@ class _Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", ""))
         except ValueError:
             size = -1
-        if size < 0 or size > MAX_REPORT:
+        wanted = None
+        if path.startswith("pictures/"):
+            wanted = self.server.pictures.get(path[len("pictures/"):])
+        if size < 0 or size > (MAX_REPORT if wanted is None else MAX_PICTURE):
             self.answer(400)
             return
         body = self.rfile.read(size)
+        if wanted is not None:
+            wanted.take(body, self.headers.get("X-Globe-Whole") != "0")
+            self.answer(204)
+            return
         try:
             if not path.startswith("events/"):
                 raise ValueError(path)
@@ -176,7 +198,8 @@ class GlobeServer(ThreadingHTTPServer):
         self.files = files
         self.controls = controls
         self.tiles = tiles
-        self.tickets = set()
+        self.tickets = {}  # address -> what follows the page's own
+        self.pictures = {}  # id -> what is asked for (_globe.py's _Wanted)
         self.open_page = open_page
         self.page_gone = page_gone
         self.take_report = take_report
@@ -189,11 +212,11 @@ class GlobeServer(ThreadingHTTPServer):
     def handle_error(self, request, client_address):
         pass  # a page that went away in the middle of an answer
 
-    def ticket(self):
+    def ticket(self, more=""):
         """An address that leads to the page once: a program's arguments, which a browser is
         given its address in, can be read by the computer's other users."""
         path = "/open-" + secrets.token_urlsafe(24)
-        self.tickets.add(path)
+        self.tickets[path] = more
         return "http://127.0.0.1:%d%s" % (self.server_address[1], path)
 
     def close(self):

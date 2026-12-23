@@ -339,6 +339,33 @@ globe.fly_to(0.0, 0.0, 9e6, duration=0.0)`);
       other.close();
     }
   },
+  'a picture without a page': async (python, open) => {
+    await python.run(`from mapglobe import _window as w
+import subprocess as sp
+w.app_browser = lambda shown=True: "${browser.path.replaceAll('\\', '/')}"
+show("objects")`);
+    say(await python.run('globe.page_count()') === 0, 'a page is open');
+    const [drawn, width, height] = await python.run(`import base64
+p = globe.picture(1000, 700)
+[base64.b64encode(p.png).decode(), p.width, p.height]`);
+    const page = await open();
+    await python.run('globe.set_handles([])');
+    await settle(python);
+    say(width === 1000 && height === 700, `${width} x ${height}`);
+    const small = await python.run('__import__("struct").unpack(">II", globe.picture(300, 200).png[16:24])');
+    say(`${small}` === '300,200', `${small}`);
+    // The same as an open page draws
+    await python.run('globe.set_handles([("a", 10.15, 59.98, "square"), ("b", 10.18, 60.0, "square")])\nglobe.set_selected_handle("a")');
+    await settle(python);
+    await page.run('document.querySelector(".controls").hidden = true; document.querySelector(".controls").style.display = "none"');
+    const shown = await page.picture();
+    const picture = Buffer.from(drawn, 'base64');
+    keep('picture', picture);
+    const off = await differ(page, shown, picture);
+    say(off <= 0.05, `${off.toFixed(4)} % of the pixels differ from a page's`);
+    say(await python.run('globe.page_count()') === 1, 'the hidden page is counted');
+    return `${off.toFixed(4)} % of the pixels differ from a page's`;
+  },
   'a window of its own': async (python) => {
     // The browser is started as show() does it, but out of sight and with its own profile
     const profile = join(temporary, 'a-window-of-its-own', 'profile').replaceAll('\\', '/');

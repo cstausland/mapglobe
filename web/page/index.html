@@ -45,12 +45,18 @@
 <canvas id="globe" tabindex="0" autofocus></canvas>
 <div id="message" role="status"></div>
 <script type="module">
-  import {show_globe} from "./globe_page.js";
+  import {draw_picture, show_globe} from "./globe_page.js";
   const say = (text) => { document.getElementById("message").textContent = text; };
-  show_globe("#globe", new URL("./", location.href).href, say).catch((error) => {
-    console.error(error);
-    say(`The globe cannot be shown: ${error.message}`);
-  });
+  const base = new URL("./", location.href).href;
+  const picture = new URLSearchParams(location.search).get("picture");
+  if (picture) {
+    draw_picture("#globe", base, picture);
+  } else {
+    show_globe("#globe", base, say).catch((error) => {
+      console.error(error);
+      say(`The globe cannot be shown: ${error.message}`);
+    });
+  }
 </script>
 </body>
 </html>
