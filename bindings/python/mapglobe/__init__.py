@@ -1,10 +1,10 @@
 """MapGlobe: a 3D globe for Qt, C++ and Python.
 
-This package has the parts that need no Qt: the object items a globe draws, the outlines a
-2D map draws for them (map_outline), ready-made outlines (circle, ellipse, sector, annulus,
-corridor) and the star catalogue. Importing it loads neither Qt nor PySide6.
+This package needs no Qt: the globe, which a web browser draws (Globe), the object items it
+shows, the outlines a 2D map draws for them (map_outline), ready-made outlines (circle,
+ellipse, sector, annulus, corridor) and the star catalogue.
 
-- mapglobe.qt: the globe widget, GlobeWidget (PySide6), with the same items.
+- mapglobe.qt: the globe as a Qt widget, GlobeWidget (PySide6), with the same items.
 - mapglobe.heights: the height layer, without Qt.
 
     import mapglobe
@@ -31,11 +31,13 @@ else:
     import sqlite3  # noqa: F401
 
 from mapglobe import _core  # noqa: E402
-from mapglobe._core import (ConeItem, CornerFrame, Grid3DItem, GridItem,  # noqa: F401,E402
-                            ImageItem, LabelItem, LocalFrame, LonLatFrame, MeshItem, ModelItem,
-                            NodeMove, PointSetItem, PolarFrame, ShapeItem, SphereItem, Star,
+from mapglobe._core import (MOD_ALT, MOD_CTRL, MOD_SHIFT, ConeItem,  # noqa: F401,E402
+                            CornerFrame, Grid3DItem, GridItem, ImageItem, LabelItem,
+                            LocalFrame, LonLatFrame, MeshItem, ModelItem, NodeMove,
+                            PointSetItem, PolarFrame, ShapeItem, SphereItem, Star,
                             StarCatalogue, annulus, circle, corridor, ellipse, map_outline,
                             read_star_catalogue, sector)
+from mapglobe._globe import Globe, Signal  # noqa: E402
 
 if sys.platform != "win32":
     from mapglobe._sqlite_library import check_module  # noqa: E402
@@ -44,10 +46,11 @@ if sys.platform != "win32":
 __version__ = _core.__version__
 
 __all__ = [
-    "ConeItem", "CornerFrame", "Grid3DItem", "GridItem", "ImageItem", "LabelItem",
-    "LocalFrame", "LonLatFrame", "MeshItem", "ModelItem", "NodeMove", "PointSetItem",
-    "PolarFrame", "ShapeItem", "SphereItem", "Star", "StarCatalogue", "annulus", "circle",
-    "corridor", "ellipse", "map_outline", "read_star_catalogue", "sector", "star_catalogue",
+    "MOD_ALT", "MOD_CTRL", "MOD_SHIFT", "ConeItem", "CornerFrame", "Globe", "Grid3DItem",
+    "GridItem", "ImageItem", "LabelItem", "LocalFrame", "LonLatFrame", "MeshItem", "ModelItem",
+    "NodeMove", "PointSetItem", "PolarFrame", "ShapeItem", "Signal", "SphereItem", "Star",
+    "StarCatalogue", "annulus", "circle", "corridor", "ellipse", "map_outline",
+    "read_star_catalogue", "sector", "star_catalogue",
 ]
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")

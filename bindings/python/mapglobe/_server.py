@@ -1,0 +1,158 @@
+"""The small web server of a globe (mapglobe.Globe): it hands the page its files, the globe's
+calls in one long answer, and takes in what the user does.
+
+It answers this computer only (127.0.0.1), and only who knows the address, which has a secret
+in it: another user of the computer, or another page in the browser, does not."""
+
+import hmac
+import json
+import os
+import secrets
+import struct
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm",
+         ".json": "application/json", ".jpg": "image/jpeg", ".png": "image/png",
+         ".csv": "text/csv; charset=utf-8"}
+HEARTBEAT_S = 5.0  # so long without calls, and the page is asked whether it is still there
+MAX_REPORT = 16 << 20
+
+
+def files_under(folder, prefix=""):
+    """Address -> path for the files of a folder: only these can be asked for."""
+    out = {}
+    for path, _, names in os.walk(folder):
+        for name in names:
+            full = os.path.join(path, name)
+            out[prefix + os.path.relpath(full, folder).replace(os.sep, "/")] = full
+    return out
+
+
+class _Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
+
+    def log_message(self, *args):
+        pass
+
+    def path_asked(self):
+        """The address after the secret, or None (and the answer is given) for a stranger."""
+        port = self.server.server_address[1]
+        hosts = ("127.0.0.1:%d" % port, "localhost:%d" % port)
+        origin = self.headers.get("Origin")
+        path = self.path.split("?")[0].split("/", 2)
+        if (self.server.closed  # connections made before are still here
+                or self.headers.get("Host") not in hosts
+                or (origin is not None and origin not in ["http://" + h for h in hosts])
+                or len(path) != 3
+                or not hmac.compare_digest(path[1].encode(), self.server.secret.encode())):
+            self.answer(404)
+            return None
+        return path[2]
+
+    def answer(self, status, body=b"", content_type="text/plain"):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        if status >= 400:
+            self.send_header("Connection", "close")  # what else was sent is not read
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = self.path_asked()
+        if path is None:
+            return
+        if path == "calls":
+            self.send_calls()
+        elif path == "there":
+            self.answer(200)
+        elif (path or "index.html") in self.server.files:
+            file_path = self.server.files[path or "index.html"]
+            with open(file_path, "rb") as file:
+                body = file.read()
+            self.answer(200, body, TYPES.get(os.path.splitext(file_path)[1],
+                                             "application/octet-stream"))
+        else:
+            self.answer(404)
+
+    def send_calls(self):
+        number, page = self.server.open_page()
+        self.close_connection = True
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Globe-Page", str(number))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            while True:
+                calls = page.take(HEARTBEAT_S)
+                if calls is None:
+                    return
+                self.wfile.write(struct.pack("<I", len(calls)))
+                self.wfile.write(calls)
+        except OSError:
+            pass  # the page has gone
+        finally:
+            page.close()
+            self.server.page_gone(number)
+
+    def do_POST(self):
+        path = self.path_asked()
+        if path is None:
+            return
+        try:
+            size = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            size = -1
+        if size < 0 or size > MAX_REPORT:
+            self.answer(400)
+            return
+        body = self.rfile.read(size)
+        try:
+            if not path.startswith("events/"):
+                raise ValueError(path)
+            number = int(path[len("events/"):])
+            report = json.loads(body)
+            if report is None:
+                self.server.page_gone(number)  # its last word
+            else:
+                self.server.take_report(number, report)
+        except (ValueError, KeyError, TypeError, IndexError):
+            self.answer(400)
+            return
+        self.answer(204)
+
+
+class GlobeServer(ThreadingHTTPServer):
+    """files: address -> path. open_page() -> (number, _core.GlobePage), page_gone(number)
+    and take_report(number, report) are called from the server's threads."""
+
+    daemon_threads = True
+    block_on_close = False
+
+    def __init__(self, files, open_page, page_gone, take_report):
+        super().__init__(("127.0.0.1", 0), _Handler)
+        self.closed = False
+        self.files = files
+        self.open_page = open_page
+        self.page_gone = page_gone
+        self.take_report = take_report
+        self.secret = secrets.token_urlsafe(24)
+        self.url = "http://127.0.0.1:%d/%s/" % (self.server_address[1], self.secret)
+        self.thread = threading.Thread(target=self.serve_forever, args=(0.1,),
+                                       name="mapglobe server", daemon=True)
+        self.thread.start()
+
+    def handle_error(self, request, client_address):
+        pass  # a page that went away in the middle of an answer
+
+    def close(self):
+        self.closed = True
+        self.shutdown()
+        self.server_close()

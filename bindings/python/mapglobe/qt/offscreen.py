@@ -2,17 +2,17 @@
 
 It draws frames of a stated size in pixels from its own camera, with a GPU device of its
 own, and hands back each frame's colour and each pixel's distance from the eye as numpy
-arrays. Its other calls are GlobeWidget's (GlobeCalls): layers, objects, the camera, the
+arrays. Its other calls are GlobeWidget's (QtGlobeCalls): layers, objects, the camera, the
 look.
 """
 
 from PySide6.QtGui import QImage
 
 from mapglobe.qt import _qt as core
-from mapglobe.qt.widget import GlobeCalls
+from mapglobe.qt.widget import QtGlobeCalls
 
 
-class OffscreenGlobe(GlobeCalls):
+class OffscreenGlobe(QtGlobeCalls):
     """A globe drawn width x height pixels large, off the screen, from its own camera
     (set_camera_pose, apply_view_state, ...).
 

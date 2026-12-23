@@ -13,7 +13,7 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {promisify} from 'node:util';
 import {crc32, deflateSync} from 'node:zlib';
-import {pause, serve, start_browser} from './browser.mjs';
+import {colours, differ, drag, graphics_flags, mouse, pause, serve, start_browser} from './browser.mjs';
 
 const args = process.argv.slice(2);
 const option = (name) => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
@@ -125,32 +125,6 @@ async function qt_picture(name, {options, flags}, address) {
   return readFileSync(file);
 }
 
-/// Two PNGs compared in the page: the share of pixels (percent) that differ by more than 32
-const differ = (page, a, b) => page.run(`(async () => {
-  const pixels = async (text) => {
-    const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + text)).blob());
-    const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
-    context.drawImage(image, 0, 0);
-    return context.getImageData(0, 0, image.width, image.height).data;
-  };
-  const [p, q] = [await pixels('${a.toString('base64')}'), await pixels('${b.toString('base64')}')];
-  if (p.length !== q.length) { return 100; }
-  let off = 0;
-  for (let i = 0; i < p.length; i += 4) {
-    off += Math.max(Math.abs(p[i] - q[i]), Math.abs(p[i + 1] - q[i + 1]), Math.abs(p[i + 2] - q[i + 2])) > 32;
-  }
-  return 400 * off / p.length;
-})()`);
-
-/// How many colours a picture has, up to 1000: an empty page has a few
-const colours = (page, a) => page.run(`(async () => {
-  const image = await createImageBitmap(await (await fetch('data:image/png;base64,${a.toString('base64')}')).blob());
-  const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
-  context.drawImage(image, 0, 0);
-  const seen = new Set(new Uint32Array(context.getImageData(0, 0, image.width, image.height).data.buffer));
-  return Math.min(seen.size, 1000);
-})()`);
-
 const CHECKS = {};
 for (const [name, view] of Object.entries(VIEWS)) {
   CHECKS[`picture ${name}`] = {
@@ -186,19 +160,6 @@ for (const [name, view] of Object.entries(VIEWS)) {
 
 // ---- the mouse, the wheel, the keys, the size -------------------------------------------
 
-const mouse = (page, type, x, y, more = {}) =>
-  page.call('Input.dispatchMouseEvent', {type, x, y, button: 'none', ...more});
-const drag = async (page, from, to, button = 'left') => {
-  await mouse(page, 'mousePressed', ...from, {button, clickCount: 1});
-  for (let k = 1; k <= 5; ++k) {
-    await mouse(page, 'mouseMoved', from[0] + (to[0] - from[0]) * k / 5,
-      from[1] + (to[1] - from[1]) * k / 5, {button});
-    await pause(30);
-  }
-  await pause(200); // still at the end, so that nothing glides on
-  await mouse(page, 'mouseReleased', ...to, {button, clickCount: 1});
-  await pause(100);
-};
 const key = async (page, name, code, text) => {
   await page.call('Input.dispatchKeyEvent', {type: 'keyDown', key: name, code, text});
   await page.call('Input.dispatchKeyEvent', {type: 'keyUp', key: name, code});
@@ -439,10 +400,7 @@ Object.assign(CHECKS, {
 if (pictures) {
   mkdirSync(pictures, {recursive: true});
 }
-const angle = {win32: 'd3d11', darwin: 'metal'}[process.platform];
-const flags = software ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
-  : angle ? [`--use-angle=${angle}`] : [];
-const browser = await start_browser(browser_path, flags);
+const browser = await start_browser(browser_path, graphics_flags(software));
 let failed = 0;
 const wanted = Object.entries(CHECKS).filter(([name]) => !only || name.includes(only));
 const line = async ([name, check]) => {

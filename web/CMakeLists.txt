@@ -23,6 +23,23 @@ target_link_options(mapglobe_web INTERFACE "SHELL:--js-library \"${MAPGLOBE_WEB_
     -sALLOW_MEMORY_GROWTH=1)
 set_property(TARGET mapglobe_web APPEND PROPERTY INTERFACE_LINK_DEPENDS "${MAPGLOBE_WEB_JS}")
 
+# The page of the Python package's globe (mapglobe.Globe): <build>/web/page
+add_executable(mapglobe_page "${CMAKE_CURRENT_SOURCE_DIR}/page/main.cpp")
+target_link_libraries(mapglobe_page PRIVATE mapglobe_web)
+mapglobe_target_options(mapglobe_page)
+target_link_options(mapglobe_page PRIVATE --no-entry -sENVIRONMENT=web -sMODULARIZE -sEXPORT_ES6
+    -sEXPORTED_RUNTIME_METHODS=ccall,HEAPU8 -sEXPORTED_FUNCTIONS=_malloc,_free)
+set_target_properties(mapglobe_page PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/page")
+foreach(file index.html globe_page.js)
+    add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/page/${file}"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/page/${file}"
+                "${CMAKE_CURRENT_BINARY_DIR}/page/${file}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/page/${file}" VERBATIM)
+    list(APPEND page_files "${CMAKE_CURRENT_BINARY_DIR}/page/${file}")
+endforeach()
+add_custom_target(mapglobe_page_files ALL DEPENDS ${page_files})
+
 # The demo page, with its data beside it
 if(MAPGLOBE_BUILD_PROGRAMS)
     add_executable(mapglobe_web_demo "${PROJECT_SOURCE_DIR}/demo/web/main.cpp")

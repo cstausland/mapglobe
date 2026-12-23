@@ -85,19 +85,37 @@ endfunction()
 
 # ----------------------------------------------------------------- mapglobe._core
 pybind11_add_module(mapglobe_python_core
-    core_module.cpp heights.cpp objects.cpp sqlite_info.cpp helpers.hpp)
+    core_module.cpp heights.cpp objects.cpp remote_globe.cpp sqlite_info.cpp helpers.hpp
+    view_calls.hpp)
 set_target_properties(mapglobe_python_core PROPERTIES OUTPUT_NAME _core)
 target_link_libraries(mapglobe_python_core PRIVATE mapglobe_core mapglobe_sqlite ${CMAKE_DL_LIBS})
 mapglobe_python_module(mapglobe_python_core "")
 mapglobe_python_files(mapglobe_python_core ""
     "${MAPGLOBE_PACKAGE_SOURCE}/__init__.py"
+    "${MAPGLOBE_PACKAGE_SOURCE}/_calls.py"
+    "${MAPGLOBE_PACKAGE_SOURCE}/_globe.py"
+    "${MAPGLOBE_PACKAGE_SOURCE}/_server.py"
     "${MAPGLOBE_PACKAGE_SOURCE}/_sqlite_library.py")
 mapglobe_python_files(mapglobe_python_core "heights"
     "${MAPGLOBE_PACKAGE_SOURCE}/heights/__init__.py")
 mapglobe_python_files(mapglobe_python_core "data"
+    "${PROJECT_SOURCE_DIR}/data/basemaps.json"
     "${PROJECT_SOURCE_DIR}/data/bsc5_stars.csv"
     "${PROJECT_SOURCE_DIR}/data/egm2008-5.png"
-    "${PROJECT_SOURCE_DIR}/data/heights.json")
+    "${PROJECT_SOURCE_DIR}/data/heights.json"
+    "${PROJECT_SOURCE_DIR}/data/ne_50m_coastline.bin")
+# The base layer's tiles, by level and column
+file(GLOB_RECURSE base_tiles RELATIVE "${PROJECT_SOURCE_DIR}/data" CONFIGURE_DEPENDS
+     "${PROJECT_SOURCE_DIR}/data/natural_earth/*.jpg")
+foreach(tile ${base_tiles})
+    get_filename_component(folder "${tile}" DIRECTORY)
+    list(APPEND base_folders "${folder}")
+endforeach()
+list(REMOVE_DUPLICATES base_folders)
+foreach(folder ${base_folders})
+    file(GLOB tiles "${PROJECT_SOURCE_DIR}/data/${folder}/*.jpg")
+    mapglobe_python_files(mapglobe_python_core "data/${folder}" ${tiles})
+endforeach()
 
 if(MAPGLOBE_SQLITE_USED STREQUAL "shared")
     # Beside _core in the package; on macOS found through @rpath
@@ -117,7 +135,7 @@ if(NOT TARGET mapglobe_qt)
     return()
 endif()
 
-pybind11_add_module(mapglobe_python_qt qt_module.cpp sqlite_info.cpp helpers.hpp)
+pybind11_add_module(mapglobe_python_qt qt_module.cpp sqlite_info.cpp helpers.hpp view_calls.hpp)
 set_target_properties(mapglobe_python_qt PROPERTIES OUTPUT_NAME _qt)
 target_link_libraries(mapglobe_python_qt PRIVATE mapglobe_qt Qt6::GuiPrivate mapglobe_sqlite
                                                  ${CMAKE_DL_LIBS})

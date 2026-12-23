@@ -1,0 +1,171 @@
+"""The Python side of tests/web/check_python.mjs.
+
+    python python_globe.py picture <scene> <file.png> <folder>    Qt's globe draws the scene
+    python python_globe.py serve <folder>                         mapglobe.Globe
+
+serve prints the globe's address, and then runs each line it is given (JSON: a piece of
+Python, with `globe`, `heard` and `show(scene)`), answering with the value of its last line as
+JSON."""
+
+import json
+import math
+import os
+import struct
+import sys
+import zlib
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.environ.get("MAPGLOBE_PYTHON_PATH",
+                                  os.path.join(HERE, "build", "msvc", "python")))
+import mapglobe  # noqa: E402
+
+TIME = 1781000000
+
+
+def png(path, pixels):
+    """An RGB or RGBA array as a PNG file."""
+    height, width, channels = pixels.shape
+    rows = b"".join(b"\0" + row.tobytes() for row in pixels)
+
+    def chunk(name, body):
+        return (struct.pack(">I", len(body)) + name + body
+                + struct.pack(">I", zlib.crc32(name + body)))
+    header = struct.pack(">IIBBBBB", width, height, 8, 6 if channels == 4 else 2, 0, 0, 0)
+    with open(path, "wb") as file:
+        file.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                   + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def make_files(folder):
+    """A picture, an icon, and a glTF model whose buffer and image are files beside it."""
+    y, x = np.mgrid[0:64, 0:64]
+    squares = ((x // 8 + y // 8) % 2).astype(np.uint8)
+    png(os.path.join(folder, "picture.png"),
+        np.dstack([200 * squares + 30, 90 + 0 * squares, 220 - 180 * squares]).astype(np.uint8))
+    round_ = np.hypot(x - 31.5, y - 31.5) < 30
+    png(os.path.join(folder, "icon.png"),
+        np.dstack([0 * x + 20, 0 * x + 120, 0 * x + 60, 255 * round_]).astype(np.uint8))
+    s = 1000.0  # a pyramid
+    corners = [(-s, 0, -s), (s, 0, -s), (s, 0, s), (-s, 0, s), (0, 2 * s, 0)]
+    faces = [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4), (0, 2, 1), (0, 3, 2)]
+    # Each face from both sides
+    points = [corners[k] for f in faces for k in f + f[::-1]]
+    uvs = [uv for _ in faces for uv in ((0, 1), (1, 1), (0.5, 0), (0.5, 0), (1, 1), (0, 1))]
+    body = struct.pack("<%df" % (3 * len(points)), *[v for p in points for v in p])
+    size = len(body)
+    body += struct.pack("<%df" % (2 * len(uvs)), *[float(v) for uv in uvs for v in uv])
+    with open(os.path.join(folder, "the buffer.bin"), "wb") as file:
+        file.write(body)
+    model = {
+        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1},
+                                    "material": 0}]}],
+        "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0},
+                                                "metallicFactor": 0}}],
+        "textures": [{"source": 0}], "images": [{"uri": "picture.png"}],
+        "buffers": [{"uri": "the%20buffer.bin", "byteLength": len(body)}],
+        "bufferViews": [{"buffer": 0, "byteLength": size},
+                        {"buffer": 0, "byteOffset": size, "byteLength": len(body) - size}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": len(points), "type": "VEC3",
+                       "min": [-s, 0, -s], "max": [s, 2 * s, s]},
+                      {"bufferView": 1, "componentType": 5126, "count": len(uvs), "type": "VEC2"}]}
+    with open(os.path.join(folder, "model.gltf"), "w", encoding="utf-8") as file:
+        json.dump(model, file)
+
+
+def objects(globe, folder):
+    """Most kinds of object, some of them changed after they were added."""
+    file = lambda name: os.path.join(folder, name)  # noqa: E731
+    ring = mapglobe.circle(10.0, 60.0, 6000.0)
+    globe.add_object(mapglobe.ShapeItem([ring], closed=True, colour="#c03050", width=3.0,
+                                        fill_colour="#60c03050"), "ring")
+    globe.add_object(mapglobe.ImageItem(file("picture.png"), box=(9.72, 59.96, 9.84, 60.02),
+                                        opacity=0.8), "picture")
+    rows, cols = np.mgrid[0:40, 0:40]
+    levels = np.clip(np.hypot(rows - 20, cols - 20) / 28.0, 0.0, 1.0)
+    levels[0:8, 0:8] = np.nan
+    globe.add_object(mapglobe.GridItem(mapglobe.LonLatFrame(10.2, 60.05, 0.004, -0.002),
+                                       np.zeros((40, 40)),
+                                       ["#d02020", "#ffa000", "#ffff00", "#00a000", "#0040ff"]),
+                     "grid")
+    globe.set_grid_values("grid", levels)
+    globe.add_object(mapglobe.PointSetItem([(9.95, 60.03), (10.05, 60.03), (10.0, 60.06)],
+                                           size=14.0, symbol="square"), "points")
+    globe.add_object(mapglobe.PointSetItem([(9.9, 59.95, 2000.0)], icon=file("icon.png"),
+                                           drop_lines=True), "icon")
+    globe.add_object(mapglobe.SphereItem(0.0, 0.0, 0.0, radius=1500.0), "ball")
+    globe.set_object_pose("ball", 10.08, 59.97, 4000.0)
+    globe.add_object(mapglobe.ModelItem(file("model.gltf"), 9.95, 59.98, 1500.0), "model")
+    globe.set_object_poses(["model"], [9.96], [59.985], [1800.0], headings=[30.0])
+    globe.set_segments("links", [(9.9, 59.95, 2000.0)], [(10.08, 59.97, 4000.0)], ["#ffffff"], 2.0)
+    lons = np.linspace(9.7, 10.4, 50)
+    globe.add_lines("wave", lons, 60.09 + 0.01 * np.sin(40 * lons), colour="#202080", width=3.0)
+    globe.add_points("dots", lons[::5], np.full(10, 59.92), colour="#208020", size=8.0)
+    globe.add_object(mapglobe.ShapeItem([ring], colour="#000000"), "gone")
+    globe.remove_object_id("gone")
+    globe.add_object(mapglobe.ShapeItem([mapglobe.circle(10.0, 60.0, 9000.0)], colour="#000000"),
+                     "hidden")
+    globe.set_object_visible("hidden", False)
+    globe.set_handles([("a", 10.15, 59.98, "square"), ("b", 10.18, 60.0, "square")])
+    globe.set_selected_handle("a")
+    globe.fly_to(10.02, 60.0, 32000.0, heading=15.0, tilt=45.0, duration=0.0)
+
+
+def night(globe, _folder):
+    """The look: light, stars, the graticule, the coastlines, from far away."""
+    globe.set_time(TIME + 40000)
+    globe.set_lighting(True)
+    globe.set_night_brightness(0.5)
+    globe.set_stars(True, 2.0)
+    globe.set_graticule(True)
+    globe.set_coastlines(True, "#ffff00", 1.5)
+    globe.fly_to(40.0, 20.0, 12e6, heading=20.0, duration=0.0)
+
+
+SCENES = {"objects": objects, "night": night}
+
+
+def picture(scene, path, folder):
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PySide6.QtGui import QGuiApplication
+    from mapglobe.qt import OffscreenGlobe
+    app = QGuiApplication([])
+    globe = OffscreenGlobe(1000, 700)
+    make_files(folder)
+    SCENES[scene](globe, folder)
+    assert globe.settle(), "Qt's globe did not settle"
+    rgba, _ = globe.render(False)
+    png(path, rgba[:, :, :3])
+    globe.shutdown()
+    del globe, app
+
+
+def serve(folder):
+    make_files(folder)
+    globe = mapglobe.Globe()
+    heard = []
+    for name in ("objectClicked", "emptyClicked", "doubleClicked", "objectHovered",
+                 "contextMenuRequested", "pointClicked", "handleDragged", "handleReleased",
+                 "rulerChanged", "rulerEnabledChanged"):
+        getattr(globe, name).connect(lambda *said, name=name: heard.append([name, *said]))
+    names = {"globe": globe, "heard": heard, "np": np, "math": math, "mapglobe": mapglobe,
+             "folder": folder, "show": lambda scene: SCENES[scene](globe, folder)}
+    print(json.dumps(globe.url), flush=True)
+    for line in sys.stdin:
+        *before, last = json.loads(line).split("\n")
+        try:
+            exec("\n".join(before), names)
+            answer = {"value": eval(last, names)}
+        except Exception as e:
+            answer = {"error": "%s: %s" % (type(e).__name__, e)}
+        print(json.dumps(answer), flush=True)
+    globe.close()
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "picture":
+        picture(*sys.argv[2:])
+    else:
+        serve(sys.argv[2])

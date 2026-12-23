@@ -151,6 +151,7 @@ void bind_sqlite_info(py::module_& m);
 
 /// The object items, their frames and moves, the outlines and the star catalogue.
 void bind_objects(py::module_& m);
+void bind_remote_globe(py::module_& m);
 
 /// The height layer.
 void bind_heights(py::module_& m);

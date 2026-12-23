@@ -67,6 +67,9 @@ public:
     /// The browser has taken the graphics away, and has not given them back yet.
     bool is_context_lost() const { return context_lost_; }
 
+    /// A frame has been asked for, and the browser has not drawn it yet.
+    bool frame_waits() const { return frame_request_ != 0; }
+
     // The page's events (globe_web.js).
     enum class Mouse { press, move, release, double_click, leave };
     void mouse_event(Mouse event, double x, double y, int button, int modifiers);

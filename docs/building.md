@@ -138,6 +138,10 @@ An application of its own adds MapGlobe with `MAPGLOBE_BUILD_WEB` on, and links
   Node.js 22 or newer. It tries the mouse, the wheel, the keys, fingers, other sizes,
   several globes, graphics taken away and data that is not there. `--snapshot build/msvc/qt/Release/mapglobe_snapshot.exe` also holds the page's
   pictures against the ones Qt's globe draws, and `--software` draws without a GPU.
+- `tests/web/check_python.mjs`: `mapglobe.Globe`, the Python package's globe that a browser
+  draws, in the same way: `node tests/web/check_python.mjs`, after the `web` preset and the
+  Python package are built. `--qt` holds its pictures against `OffscreenGlobe`'s. To use
+  such a build by hand, set `MAPGLOBE_WEB_DIR` to `build/web/web/page`.
 - `tests/python`: `python -m unittest discover -s tests/python`, with the package built
   (`MAPGLOBE_PYTHON_PATH` names another folder than `build/msvc/python`).
   `test_package.py` is what the wheels are tested with.

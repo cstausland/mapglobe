@@ -1,0 +1,368 @@
+"""Globe: the standard globe, drawn by a web browser and steered from Python, without Qt."""
+
+import json
+import math
+import os
+import queue
+import sys
+import threading
+import traceback
+import urllib.parse
+import weakref
+
+from mapglobe import _core
+from mapglobe._calls import GlobeCalls
+
+_FOLDER = os.path.dirname(os.path.abspath(__file__))
+_DATA = os.path.join(_FOLDER, "data")
+
+
+class Signal:
+    """Something that happens, and who is called when it does: globe.objectClicked.connect(f)."""
+
+    def __init__(self):
+        self._called = []
+
+    def connect(self, function):
+        """Call function each time. Returns it, so that this can be a decorator."""
+        self._called = self._called + [function]
+        return function
+
+    def disconnect(self, function=None):
+        """No longer call function, or anyone. ValueError for one that is not connected."""
+        if function is None:
+            self._called = []
+            return
+        called = list(self._called)
+        called.remove(function)
+        self._called = called
+
+    def emit(self, *said):
+        for function in self._called:
+            try:
+                function(*said)
+            except Exception:  # one that fails does not stop the others, or the globe
+                traceback.print_exc()
+
+
+def _page_folder():
+    """The folder of the page's program."""
+    folder = os.environ.get("MAPGLOBE_WEB_DIR") or os.path.join(_FOLDER, "page")
+    if not os.path.isfile(os.path.join(folder, "index.html")):
+        raise RuntimeError("the page's program is not in %s: this mapglobe was built without it"
+                           % folder)
+    return folder
+
+
+def _data_text(name):
+    with open(os.path.join(_DATA, name), encoding="utf-8") as file:
+        return file.read()
+
+
+def _number(value):
+    return math.nan if value is None else float(value)
+
+
+def _is_file(path):
+    """Whether an item's path is a file here, and not an address."""
+    return bool(path) and "://" not in path and not path.startswith("data:")
+
+
+def _files_of_model(path, body):
+    """The other files a glTF model has: its buffers and its images."""
+    if body[:4] == b"glTF":
+        body = body[20:20 + int.from_bytes(body[12:16], "little")]
+    try:
+        model = json.loads(body)
+        uris = [part.get("uri") for kind in ("buffers", "images") for part in model.get(kind, [])]
+    except (ValueError, AttributeError, TypeError):
+        return []  # not a model: the globe says so
+    folder = path[:max(path.rfind("/"), path.rfind("\\")) + 1]
+    return [folder + urllib.parse.unquote(uri) for uri in uris if uri and _is_file(uri)]
+
+
+def _run_events(events):
+    while True:
+        job = events.get()
+        if job is None:
+            return
+        signal, said = job
+        signal.emit(*said)
+        del job, signal, said
+
+
+class Globe(GlobeCalls):
+    """A 3D globe that a web browser draws. Open its url in one:
+
+        globe = mapglobe.Globe()
+        globe.add_object(mapglobe.LabelItem(10.75, 59.91, "Oslo"), "oslo")
+        globe.objectClicked.connect(print)
+        webbrowser.open(globe.url)
+
+    Everything can be called before the page is open, and a page that is loaded again shows
+    the globe as it was. The calls and the signals are those of mapglobe.qt's GlobeWidget,
+    except for what needs files or folders of tiles on this computer. The signals tell what
+    the user does; what is connected is called from a thread of the globe's own, one call at
+    a time."""
+
+    def __init__(self):
+        self.globe = _core.RemoteGlobe(_data_text("basemaps.json"), _data_text("heights.json"))
+        self.attribution_overlay = False
+        self.viewChanged = Signal()  # ()
+        self.statusChanged = Signal()  # (text)
+        self.doubleClicked = Signal()  # (object_id, lon, lat, modifiers: MOD_SHIFT ...)
+        self.contextMenuRequested = Signal()  # (object_id, lon, lat, (x, y) in the page)
+        self.objectHovered = Signal()  # (object_id)
+        self.objectClicked = Signal()  # (object_id)
+        self.emptyClicked = Signal()  # (lon, lat)
+        self.pointHovered = Signal()  # (object_id, index)
+        self.pointClicked = Signal()  # (object_id, index, lon, lat)
+        self.handleDragged = Signal()  # (handle_id, lon, lat)
+        self.handleReleased = Signal()  # (handle_id, lon, lat)
+        self.handleClicked = Signal()  # (handle_id)
+        self.handleDragRefused = Signal()  # (handle_id)
+        self.rulerChanged = Signal()  # ()
+        self.rulerEnabledChanged = Signal()  # (on)
+        self._changed = threading.Condition()
+        self._pages = {}  # number -> its GlobePage
+        self._reports = {}  # number -> its last report
+        self._last_page = 0
+        self._sent_files = {}  # path -> (time, size) when it was sent
+        self._server = None
+        self._events = None
+        self._closed = False
+
+    # ------------------------------------------------------------- the page
+
+    @property
+    def url(self):
+        """The address of the globe's page, on this computer only. Whoever has it can see
+        and turn the globe."""
+        with self._changed:
+            if self._closed:
+                raise RuntimeError("the globe is closed")
+            if self._server is None:
+                self._start()
+            return self._server.url
+
+    def _start(self):
+        from mapglobe._server import GlobeServer, files_under
+        files = files_under(_page_folder())
+        files.update(files_under(_DATA, "data/"))
+        # The server's threads do not keep the globe alive
+        me = weakref.ref(self)
+
+        def open_page():
+            globe = me()
+            if globe is None:
+                raise ConnectionError("the globe is gone")
+            return globe._open_page()
+
+        def page_gone(number):
+            globe = me()
+            if globe is not None:
+                globe._page_gone(number)
+
+        def take_report(number, report):
+            globe = me()
+            if globe is not None:
+                globe._take_report(number, report)
+
+        self._events = queue.SimpleQueue()
+        threading.Thread(target=_run_events, args=(self._events,), name="mapglobe signals",
+                         daemon=True).start()
+        self._server = GlobeServer(files, open_page, page_gone, take_report)
+
+    def page_count(self):
+        """How many pages show the globe now."""
+        with self._changed:
+            return len(self._pages)
+
+    def settle(self, timeout_ms=30000):
+        """Wait until a page shows the globe with every call so far, and nothing is on its
+        way there (tiles, images, heights, a flight of the camera), or timeout_ms has passed.
+        True when a page does. Not from what a signal calls."""
+        def settled():
+            return any(report["applied"] >= self._pages[number].sent()
+                       and not report["view"]["busy"]
+                       for number, report in self._reports.items())
+        with self._changed:
+            return self._changed.wait_for(settled, timeout_ms / 1000.0)
+
+    def close(self):
+        """End the pages' connections and the server. The globe cannot be shown again."""
+        with self._changed:
+            self._closed = True
+            server, self._server = self._server, None
+            pages = list(self._pages.values())
+        if server is not None:
+            server.close()  # first: a page that is let go looks whether it is still there
+            self._events.put(None)
+        for page in pages:
+            page.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def __del__(self):
+        if getattr(self, "_server", None) is not None and not sys.is_finalizing():
+            self.close()
+
+    def _open_page(self):
+        with self._changed:
+            if self._closed:
+                raise ConnectionError("the globe is closed")
+            self._last_page += 1
+            page = self._pages[self._last_page] = self.globe.open_page()
+            return self._last_page, page
+
+    def _page_gone(self, number):
+        with self._changed:
+            page = self._pages.pop(number, None)
+            if page is not None:
+                page.close()
+            self._reports.pop(number, None)
+            self._changed.notify_all()
+
+    def _take_report(self, number, report):
+        """What a page says: the user's doings, and where its globe is."""
+        view = report["view"]
+        jobs = []
+        with self._changed:
+            if number not in self._pages:
+                return
+            before = self._reports.get(number)
+            self.globe.page_view({k: v for k, v in view["camera"].items() if v is not None},
+                                 view["followed"], view["width"], view["height"],
+                                 view["camera_calls"])
+            for name, *said in report["events"]:
+                jobs += self._event(name, said)
+            if before is None or before["view"]["camera"] != view["camera"]:
+                jobs.append((self.viewChanged, ()))
+            if before is None or before["view"]["status"] != view["status"]:
+                jobs.append((self.statusChanged, (view["status"],)))
+            self._reports.pop(number, None)
+            self._reports[number] = {"applied": int(report["applied"]), "view": view}
+            self._changed.notify_all()
+            for job in jobs:
+                self._events.put(job)
+
+    def _event(self, name, said):
+        """[(signal, arguments)] for one of the page's events (web/page/main.cpp)."""
+        if name in ("ruler_changed", "ruler_enabled_changed"):
+            on, step, *points = said
+            self.globe.page_ruler(on, step, [float(p or 0.0) for p in points])
+            if name == "ruler_changed":
+                return [(self.rulerChanged, ())]
+            return [(self.rulerEnabledChanged, (on,))]
+        if name == "empty_clicked":
+            return [(self.emptyClicked, (_number(said[0]), _number(said[1])))]
+        if name == "double_clicked":
+            object_id, lon, lat, modifiers = said
+            return [(self.doubleClicked, (object_id, _number(lon), _number(lat), modifiers))]
+        if name == "context_menu_requested":
+            object_id, lon, lat, x, y = said
+            return [(self.contextMenuRequested, (object_id, _number(lon), _number(lat), (x, y)))]
+        if name in ("handle_dragged", "handle_released"):
+            handle_id, lon, lat = said
+            self.globe.page_handle(handle_id, lon, lat)
+            signal = self.handleDragged if name == "handle_dragged" else self.handleReleased
+            return [(signal, (handle_id, lon, lat))]
+        signal = {"object_hovered": self.objectHovered, "object_clicked": self.objectClicked,
+                  "point_hovered": self.pointHovered, "point_clicked": self.pointClicked,
+                  "handle_clicked": self.handleClicked,
+                  "handle_drag_refused": self.handleDragRefused}[name]
+        return [(signal, tuple(said))]
+
+    # ------------------------------------------------------------- what the page says
+
+    def _view(self):
+        """The last report of the page that spoke last, or {}."""
+        with self._changed:
+            return next(reversed(self._reports.values()))["view"] if self._reports else {}
+
+    def status_text(self):
+        """What the page says of the globe: where it looks, what is loading. "" without one."""
+        return self._view().get("status", "")
+
+    def error(self):
+        """What the page could not have (coastlines, stars, the geoid's grid), or ""."""
+        return self._view().get("error", "")
+
+    def is_loading(self):
+        """Whether the page is still fetching tiles."""
+        return bool(self._view().get("loading", False))
+
+    def is_busy(self):
+        """Whether anything is on its way in the page, or a frame waits to be drawn."""
+        return bool(self._view().get("busy", False))
+
+    def graphics_info(self):
+        """What draws the globe: backend, device, device_type, max_texture_size; {} while no
+        page shows it."""
+        view = self._view()
+        return {name: view[name] for name in ("backend", "device", "device_type",
+                                              "max_texture_size") if name in view}
+
+    # ------------------------------------------------------------- the globe's own calls
+
+    def add_object(self, item, object_id):
+        """Add an object, or replace the one with this id. Files it names (a picture, an
+        icon, a model) are read here, now; OSError when one cannot be. An address (http,
+        https) is fetched by the page, if that site allows it."""
+        paths = [path for path in (getattr(item, name, None) for name in ("image", "icon"))
+                 if isinstance(path, str) and _is_file(path)]
+        for path in paths:
+            self._send_file(path)
+        model = getattr(item, "model", None)
+        if isinstance(model, str) and _is_file(model):
+            for path in _files_of_model(model, self._send_file(model)):
+                self._send_file(path)
+        self.globe.add_object(item, object_id)
+
+    def _send_file(self, path):
+        about = os.stat(path)
+        with open(path, "rb") as file:
+            body = file.read()
+        if self._sent_files.get(path) != (about.st_mtime_ns, about.st_size):
+            self.globe.set_file(path, body)
+            self._sent_files[path] = (about.st_mtime_ns, about.st_size)
+        return body
+
+    def load_basemaps(self, tile_sets):
+        """Make tile sets available to set_layers(): a dict name -> entry as in a
+        basemaps.json, or the path of such a file. The page fetches the tiles itself, so each
+        must have an address (url_template), of a site that lets pages have them (most do);
+        ValueError otherwise. Tiles in files need mapglobe.qt. Returns the names of those the
+        globe can show. They take the place of the ones the last call gave."""
+        if isinstance(tile_sets, dict):
+            text = json.dumps(tile_sets)
+        else:
+            with open(tile_sets, encoding="utf-8") as file:
+                text = file.read()
+        return self.globe.load_basemaps(text)
+
+    def set_overlay(self, name, image, corner="bottom-right", margin=8.0):
+        """Show an image in a corner of the view, at its own size in the screen's pixels: a
+        NumPy array, height x width x 3 or 4 (RGB or RGBA), uint8, the top row first, or what
+        numpy.asarray makes one of (a Pillow image)."""
+        import numpy
+        pixels = numpy.asarray(image)
+        if pixels.dtype != numpy.uint8 or pixels.ndim != 3 or pixels.shape[2] not in (3, 4):
+            raise ValueError("an overlay is a height x width x 3 or 4 array of uint8")
+        if pixels.shape[2] == 3:
+            pixels = numpy.dstack([pixels, numpy.full(pixels.shape[:2], 255, numpy.uint8)])
+        height, width = pixels.shape[:2]
+        self.globe.set_overlay_rgba(name, width, height, pixels.tobytes(), corner, margin)
+
+    def set_max_pixel_ratio(self, ratio):
+        """The most pixels to a CSS pixel, along each side: a dense screen is drawn with
+        fewer than it has, which is quicker. 2 at first; 0: as many as the screen has."""
+        self.globe.set_max_pixel_ratio(ratio)
+
+    def set_one_finger_for_page(self, on):
+        """Leave one finger to the page around the globe, which scrolls."""
+        self.globe.set_one_finger_for_page(on)
