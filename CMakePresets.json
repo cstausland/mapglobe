@@ -48,6 +48,13 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "MAPGLOBE_BUILD_QT": "OFF" }
     },
     {
+      "name": "web",
+      "displayName": "The globe in a web page without Qt (WebAssembly, WebGL 2), Release",
+      "description": "Needs the Emscripten SDK (5.0.5), with the EMSDK environment variable set (emsdk_env).",
+      "inherits": "emscripten",
+      "cacheVariables": { "MAPGLOBE_BUILD_WEB": "ON", "MAPGLOBE_BUILD_TESTS": "OFF" }
+    },
+    {
       "name": "wasm",
       "displayName": "Qt for WebAssembly: the demo in a browser, Release",
       "description": "Qt 6.12's single-threaded WebAssembly build, and the Emscripten SDK it uses (5.0.5) with EMSDK set (emsdk_env). Edit the Qt paths for another installation.",
@@ -67,6 +74,7 @@
     { "name": "clang", "configurePreset": "clang" },
     { "name": "gcc", "configurePreset": "gcc" },
     { "name": "emscripten", "configurePreset": "emscripten" },
+    { "name": "web", "configurePreset": "web" },
     { "name": "wasm", "configurePreset": "wasm" }
   ],
   "testPresets": [

@@ -511,6 +511,8 @@ the status text. Code that only draws on a globe can take this class, and works 
 platform's view. `mapglobe::qt::GlobeView` derives from it and adds the frames on QRhi, the
 tiles folders, the bundled data and `QImage` overlays.
 
+`mapglobe::web::GlobeView` (below) is the one for a web page, without Qt.
+
 Another platform derives from it in the same way. It gives the constructor a `Host`, hands
 the Host's answers to `scene()`, and draws `scene().render(device)` with its own
 `RenderDevice`. The protected functions say what else it may supply, such as the image of
@@ -520,3 +522,33 @@ Such a view has no bundled data. `set_data_url("https://example.org/globe/")` sa
 coastlines, the stars and the geoid's grid are, under their names in `data/`. Each file is
 fetched when it is first shown. The globe does not wait for it, and `data_error()` says what
 could not be had. `set_data(file, bytes)` gives the coastlines or the stars as bytes instead.
+
+## In a web page
+
+`mapglobe::web::GlobeView` (`mapglobe/web/globe_web_view.hpp`, built with Emscripten) is the
+globe on a canvas, drawn with WebGL 2, without Qt:
+
+```cpp
+#include <mapglobe/web/globe_web_view.hpp>
+
+int main() {
+    static mapglobe::web::GlobeView globe("#globe"); // the canvas, as CSS selects it
+    globe.set_data_url("data/");
+    globe.set_coastlines(true);
+    globe.fly_to(16.0, 64.0, 6.0e6);
+}
+```
+
+The page's style gives the canvas its size. The view takes the mouse, the wheel and, while
+the canvas has the focus, the keys. It draws only when something has changed. Everything
+else is as in `mapglobe::globe_view::GlobeView`. Fingers on a touch screen do not turn the
+globe yet.
+
+- **The data.** The base layer's coarsest level is in the program, so there is a globe at
+  once. `set_data_url` says where a copy of the `data/` folder is, for the base layer's
+  finer levels, the coastlines, the stars and the geoid's grid.
+- **Tile sets.** `load_basemap_entries` takes the application's own. Their servers must
+  allow the page to fetch from them (CORS). Only the browser's own cache keeps tiles.
+- **Images.** `web_host().set_file(path, bytes)` gives the globe a file, such as an icon,
+  under a path. A path that is an http or https address is fetched.
+- **Labels.** They are drawn with the page's fonts; `web_host().set_font(family)` chooses.

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MapGlobe</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; flex-direction: column; background: #101418; color: #d8dee4;
+         font: 13px system-ui, sans-serif; }
+  #tools { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 6px 10px; }
+  #globe { flex: 1; min-height: 0; width: 100%; display: block; }
+  #globe:focus { outline: none; }
+  #status { padding: 4px 10px; white-space: pre; overflow: hidden; min-height: 1.3em; }
+  body.bare #tools, body.bare #status { display: none; }
+</style>
+</head>
+<body>
+<div id="tools">
+  <label><input type="checkbox" value="lit"> Lighting</label>
+  <label><input type="checkbox" value="stars"> Stars</label>
+  <label><input type="checkbox" value="coastlines"> Coastlines</label>
+  <label><input type="checkbox" value="graticule"> Graticule</label>
+  <label><input type="checkbox" value="objects"> Objects</label>
+  <label><input type="checkbox" value="attribution"> Attribution</label>
+</div>
+<canvas id="globe"></canvas>
+<div id="status">Loading</div>
+<script>
+  // The options are in the address (demo/web/main.cpp); "bare" leaves the globe alone on
+  // the page
+  const options = [...new URLSearchParams(location.search)];
+  const given = new Map(options);
+  document.body.classList.toggle("bare", given.has("bare"));
+  const status = document.getElementById("status");
+  var Module = {
+    arguments: options.map(([name, value]) => (value ? `${name}=${value}` : name)),
+    onRuntimeInitialized() {
+      for (const box of document.querySelectorAll("#tools input")) {
+        box.checked = given.has(box.value);
+        box.onchange = () => Module.ccall("demo_show", null, ["string", "number"],
+                                          [box.value, box.checked ? 1 : 0]);
+      }
+      setInterval(() => { status.textContent = Module.ccall("demo_status", "string"); }, 200);
+    },
+    printErr(text) {
+      console.error(text);
+      status.textContent = text;
+    },
+  };
+</script>
+<script src="mapglobe_web_demo.js"></script>
+</body>
+</html>

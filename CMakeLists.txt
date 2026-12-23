@@ -11,6 +11,7 @@ option(MAPGLOBE_BUILD_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
 option(MAPGLOBE_BUILD_QT "Build the Qt layer (mapglobe::qt), if Qt 6.12 is found" ON)
 option(MAPGLOBE_BUILD_PROGRAMS "Build the demo and the snapshot tool (with the Qt layer)" ${PROJECT_IS_TOP_LEVEL})
 set(MAPGLOBE_QT_DIR "" CACHE PATH "Qt 6.12 for this compiler (added to CMAKE_PREFIX_PATH)")
+option(MAPGLOBE_BUILD_WEB "Build the globe view for a web page, without Qt (mapglobe::web; Emscripten)" OFF)
 option(MAPGLOBE_BUILD_PYTHON "Build the Python package mapglobe (mapglobe.qt with the Qt layer)" OFF)
 option(MAPGLOBE_PYTHON_REQUIRE_QT "Stop when mapglobe.qt cannot be built (the wheels)" OFF)
 option(MAPGLOBE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
@@ -103,6 +104,16 @@ if(MAPGLOBE_BUILD_QT)
     else()
         message(STATUS "MapGlobe: Qt 6.12 not found, so the core only (set MAPGLOBE_QT_DIR)")
     endif()
+endif()
+
+# GlobeView in a web page on WebGL 2, without Qt, and the RenderDevice on OpenGL ES 3.0 it
+# draws with.
+if(MAPGLOBE_BUILD_WEB)
+    if(NOT EMSCRIPTEN)
+        message(FATAL_ERROR "MAPGLOBE_BUILD_WEB needs Emscripten (the web preset)")
+    endif()
+    add_subdirectory(gles)
+    add_subdirectory(web)
 endif()
 
 # The Python package (pybind11; not in the browser): mapglobe and mapglobe.heights, without

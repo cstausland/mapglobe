@@ -127,7 +127,7 @@ public:
     /// a file's name is put after, so ending in "/". Each is fetched when it is first shown,
     /// and shows when it has come (is_busy meanwhile); the globe does not wait for it.
     /// mapglobe::qt::GlobeView has them in the program and fetches none of them.
-    void set_data_url(const std::string& url) { data_url_ = url; }
+    virtual void set_data_url(const std::string& url) { data_url_ = url; }
     const std::string& data_url() const { return data_url_; }
     /// Such a file's bytes, from the application, in place of the one fetched or bundled.
     /// Set it before what it is for is first shown. Not for the geoid's grid.

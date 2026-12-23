@@ -6,9 +6,11 @@
 |---|---|
 | `include/mapglobe/core`, `src/core` | the core (`mapglobe::core`): no Qt, no GPU. The camera, the tiles and layers, the objects, the scene and its frame as plain data, the globe view without a toolkit (`globe_view.hpp`), the height layer, the tile store. It talks to the rest through two seams: a `Host` (files, downloads, threads) and a `RenderDevice` (`globe_device.hpp`) |
 | `include/mapglobe/qt`, `src/qt`, `qt` | the Qt layer (`mapglobe::qt`): the RenderDevice on QRhi (`globe_rhi`), the Qt Host (`globe_qt_host`), the tile store's reading connections and writer threads (`globe_qt_store`), `GlobeView` (all of the globe but the widget) and the thin C++ `GlobeWidget`. The shaders and the bundled data are compiled in as Qt resources |
+| `include/mapglobe/gles`, `src/gles`, `gles` | the RenderDevice on OpenGL ES 3.0 (`mapglobe::gles`), which is WebGL 2 in a browser: no Qt. `cmake/GlesShaders.cmake` makes its shaders from `shaders` |
+| `include/mapglobe/web`, `src/web`, `web` | the globe in a web page without Qt (`mapglobe::web`, Emscripten): the Host on the page's fetch and 2D canvas, and `GlobeView` on a canvas. `src/web/globe_web.js` is the page's side |
 | `shaders`, `data` | the shaders' GLSL, and the bundled data: the basemaps' list, Natural Earth's tiles and coastlines, the geoid's grid, the stars, the height sources |
 | `bindings/python` | the Python package: `mapglobe._core` (the objects and the height layer) and `mapglobe.qt._qt` (`GlobeView`), pybind11 modules, with the Python files over them |
-| `demo` | `mapglobe_demo`: the demo window |
+| `demo` | `mapglobe_demo`: the demo window; `demo/web`: the demo page without Qt |
 | `tools` | `mapglobe_snapshot`: the globe offscreen to a PNG; `mapglobe_tiles`: the tile store's tools ([tile-store.md](tile-store.md), section 6); `demo_objects.hpp`, `demo_volume.hpp` and `demo_moving.hpp`, the demo's test objects; `check_flat_look.py`; the scripts that made the bundled data; `ci`, for the wheels |
 | `tests` | doctest tests (`mapglobe_tests`). `case_runner.*` runs the shared cases in `tests/cases`; `calls_*.cpp` list each module's functions. `tests/qt`: `mapglobe_qt_tests`, the Qt layer's tests. `tests/python`: the Python package's tests. `tests/reference`: reference images |
 | `third_party` | nlohmann/json, doctest, earcut.hpp, Clipper2, GeographicLib's geodesic routines, LodePNG, cgltf and SQLite (`third_party/README.md`) |
@@ -102,6 +104,25 @@ thread, between frames. The build puts the geoid's grid beside the page, for ter
 AWS's height tiles may be fetched by a page of any site. The demo takes its arguments as
 the page's `qtLoad` arguments.
 
+### Without Qt
+
+The `web` preset builds the globe for a web page without Qt, on WebGL 2, with the same
+Emscripten SDK:
+
+```
+cmake --preset web
+cmake --build --preset web
+python -m http.server 8765 --bind 127.0.0.1 --directory build/web/web
+```
+
+and open http://127.0.0.1:8765/ for the demo page. Its address takes options:
+`?lon=16&lat=64&height=6000000&lit&stars&coastlines` (`demo/web/main.cpp` has them all).
+The program is about 1.8 MB (0.7 MB compressed), against about 24 MB with Qt. It uses no
+threads, so the site needs no special headers.
+
+An application of its own adds MapGlobe with `MAPGLOBE_BUILD_WEB` on, and links
+`mapglobe::web`. The guide says how to use it ([guide.md](guide.md), *In a web page*).
+
 ## The tests
 
 - `mapglobe_tests`: the core's doctest tests, and every shared case in `tests/cases`: the
@@ -112,6 +133,11 @@ the page's `qtLoad` arguments.
 - `mapglobe_qt_tests`: the Qt layer: the tile store's threads, the Qt Host against a
   small HTTP server, the RHI device, `GlobeView`. Run it with `QT_QPA_PLATFORM=offscreen`
   to keep its windows off the screen.
+- `tests/web/check.mjs`: the page without Qt in a real browser (Chrome, Chromium or Edge,
+  without a window): `node tests/web/check.mjs`, after the `web` preset is built, with
+  Node.js 22 or newer. It tries the mouse, the wheel, the keys, other sizes and data that is
+  not there. `--snapshot build/msvc/qt/Release/mapglobe_snapshot.exe` also holds the page's
+  pictures against the ones Qt's globe draws, and `--software` draws without a GPU.
 - `tests/python`: `python -m unittest discover -s tests/python`, with the package built
   (`MAPGLOBE_PYTHON_PATH` names another folder than `build/msvc/python`).
   `test_package.py` is what the wheels are tested with.

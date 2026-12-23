@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include <mapglobe/core/globe_atlas.hpp>
 #include <mapglobe/core/globe_device.hpp>
 #include <mapglobe/core/globe_geoid.hpp>
 #include <mapglobe/core/globe_heights.hpp>
@@ -53,9 +54,7 @@ struct Rgba8Image {
 /// QImage -> width, height and RGBA bytes, top row first.
 Rgba8Image image_to_rgba(const QImage& image);
 
-/// The outline of a symbol of radius r (half its size) around (0, 0), y down; nothing for
-/// a circle. The shapes a 2D map draws its symbols with.
-std::optional<std::vector<std::array<double, 2>>> symbol_polygon(const std::string& name, double r);
+using globe_atlas::symbol_polygon;
 /// A symbol in an image just large enough (2D look: a filled shape with an outline).
 QImage paint_symbol(const std::string& name, double size, const globe_device::Rgba& fill,
                     const globe_device::Rgba& outline, double outline_width);

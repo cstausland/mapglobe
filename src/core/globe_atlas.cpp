@@ -1,10 +1,52 @@
 #include <mapglobe/core/globe_atlas.hpp>
 
+#include <algorithm>
+#include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace mapglobe::globe_atlas {
 
 namespace gd = globe_device;
+
+std::optional<std::vector<std::array<double, 2>>> symbol_polygon(const std::string& name,
+                                                                 double r) {
+    using Points = std::vector<std::array<double, 2>>;
+    if (name == "square") {
+        return Points{{-r, -r}, {r, -r}, {r, r}, {-r, r}};
+    }
+    if (name == "triangle") {
+        return Points{{0.0, -r}, {r, r * 0.8}, {-r, r * 0.8}};
+    }
+    if (name == "diamond") {
+        return Points{{0.0, -r}, {r, 0.0}, {0.0, r}, {-r, 0.0}};
+    }
+    if (name == "cross" || name == "x") {
+        const double a = std::max(r * 0.4, 1.0) * 0.5; // bars a fifth of the size wide
+        Points points = {{-a, -r}, {a, -r}, {a, -a}, {r, -a}, {r, a},   {a, a},
+                         {a, r},   {-a, r}, {-a, a}, {-r, a}, {-r, -a}, {-a, -a}};
+        if (name == "x") {
+            const double c = std::cos(45.0 * std::numbers::pi / 180.0);
+            for (auto& [x, y] : points) {
+                const double px = x;
+                const double py = y;
+                x = px * c - py * c;
+                y = px * c + py * c;
+            }
+        }
+        return points;
+    }
+    if (name == "star") {
+        Points points;
+        for (int k = 0; k < 10; ++k) {
+            const double radius = k % 2 == 0 ? r : r * 0.45;
+            const double angle = (-90.0 + 36.0 * k) * std::numbers::pi / 180.0;
+            points.push_back({radius * std::cos(angle), radius * std::sin(angle)});
+        }
+        return points;
+    }
+    return std::nullopt;
+}
 
 AtlasKey symbol_key(const std::string& name, double size, const gd::Rgba& fill,
                     const gd::Rgba& outline, double outline_width) {

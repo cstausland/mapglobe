@@ -72,6 +72,10 @@ AtlasKey icon_key(const std::string& path, double size = 0.0);
 /// An image the application gives.
 AtlasKey given_key(const std::string& kind, const std::string& name, long long serial);
 
+/// The outline of a symbol of radius r (half its size) around (0, 0), y down; nothing for
+/// a circle. The shapes a 2D map draws its symbols with.
+std::optional<std::vector<std::array<double, 2>>> symbol_polygon(const std::string& name, double r);
+
 /// The pixels of a given image.
 struct Pixels {
     int width = 0;
