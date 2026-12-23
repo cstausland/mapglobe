@@ -82,6 +82,8 @@ PointSets::PointSets(ga::Atlas& atlas_) : atlas(atlas_) {}
 bool PointSets::follow_ground(gd::RenderDevice& device, const globe_tiles::SurfaceTiles& surface,
                               const globe_terrain::HeightStore& ground, std::size_t budget) {
     const bool terrain = ground.layer() != nullptr;
+    // 45 degrees, and steeper as heights are exaggerated
+    ground_rise = std::max(1.0, ground.exaggeration());
     bool more = false;
     for (gc::ChunkedSet* s : all_sets()) {
         if (!s->ground) {
@@ -212,7 +214,7 @@ void PointSets::build_draws(gd::RenderDevice& device, const globe_camera::GlobeC
         for (int j = 0; j < 4; ++j) {
             row[36 + j] = uv[j];
         }
-        row[47] = point_set->ground ? 1.0 : 0.0;
+        row[47] = !point_set->ground ? 0.0 : point_set->on_terrain ? 1.0 + ground_rise : 1.0;
         row[56] = q.width;
         row[57] = q.height;
         row[58] = q.cx;

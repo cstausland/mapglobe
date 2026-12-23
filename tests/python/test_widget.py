@@ -1023,6 +1023,35 @@ class CppWidgetTest(WidgetChecks, unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.globe.load_heights(heights_file=os.path.join(folder.name, "none.json"))
 
+    def test_a_symbol_on_a_slope_is_whole(self):
+        tests = os.path.dirname(os.path.abspath(__file__))
+        if tests not in sys.path:
+            sys.path.insert(0, tests)
+        from test_height_layer import make_coverage_gpkg, png_grey16
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, "slope.gpkg")
+        make_coverage_gpkg(path)
+        # Up eastwards from 22.5 degrees east, 4000 m in 45 degrees
+        slope = png_grey16(4, [200, 8200, 16200, 24200] * 4)
+        with sqlite3.connect(path) as db:
+            db.execute("UPDATE dem SET tile_data = ? WHERE zoom_level = 1", (slope,))
+        db.close()
+        globe = cpp_impl.OffscreenGlobe(300, 200, 1.0)
+        self.assertTrue(globe.is_valid(), globe.error())
+        globe.set_height_sources([path])
+        globe.set_vertical_exaggeration(50.0)                     # about 1 in 9
+        globe.set_terrain(True)
+        globe.add_object(self.impl.PointSetItem([(25.0, 69.0)], symbol="square", size=80,
+                                                colour="#ff0000"), "square")
+        for tilt in (0.0, 40.0):
+            globe.fly_to(25.0, 69.0, 100000.0, tilt=tilt, duration=0.0)
+            self.assertTrue(globe.settle())
+            image = globe.render_image()
+            red = sum(image.pixelColor(x, y).name() == "#ff0000" for x in range(300)
+                      for y in range(200))
+            self.assertGreater(red, 6000, "tilt %g" % tilt)       # of 80 x 80, less the edge
+
 
 def red_box_glb():
     """A glTF binary file: a red box 10 m wide and high, its base at the origin, in node

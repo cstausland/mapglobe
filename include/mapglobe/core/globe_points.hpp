@@ -86,6 +86,9 @@ public:
     explicit PointSets(globe_atlas::Atlas& atlas);
 
     globe_atlas::Atlas& atlas;
+    /// On terrain: how steeply the ground may rise beside a point (height over distance)
+    /// without covering its image (billboard.vert).
+    double ground_rise = 1.0;
 
     void add(std::shared_ptr<globe_chunks::ChunkedSet> chunk_set) override;
     void remove(const globe_chunks::SetId& set_id) override;

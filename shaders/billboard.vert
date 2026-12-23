@@ -35,7 +35,8 @@ layout(std140, binding = 1) uniform Draw {
     vec4 tint;            // alpha 0: the image; otherwise its shape in this colour (a halo)
     vec4 uv_rect;         // the image in the atlas: u0, v0 (top), u1, v1
     vec4 extra;           // depth pull, the frame's near plane, cut near, cut far
-    vec4 earth;           // the Earth's centre in view space; w: on the ground (0/1)
+    vec4 earth;           // the Earth's centre in view space; w: on the ground (0/1), and
+                          // on terrain 1 + how steeply the ground may rise beside the point
     vec4 eye_high;        // the eye, ECEF, split like the points
     vec4 eye_low;
     vec4 quad;            // width, height, centre from the point (x, y up): device pixels
@@ -109,6 +110,15 @@ void main()
             float facing = dot(ray, up);
             if (facing < -1e-6)
                 depth = min(depth, max(dot(p.xyz, up) / facing, draw.extra.y * 1.01));
+        }
+        // Terrain rises above that plane beside the point, and would cut the image off there:
+        // so much nearer as it can rise within the image's reach, and no more than mountains do.
+        float rise = draw.earth.w - 1.0;
+        if (rise > 0.0) {
+            vec2 reach = max(abs(low - point_px), abs(low + size - point_px));
+            float metres = length(reach) * 2.0 * -p.z
+                           / (draw.projection[1][1] * frame.viewport.y);
+            depth = max(depth - rise * min(metres, 9000.0), min(depth, draw.extra.y * 1.01));
         }
     }
     vec2 here = low + (corner * 0.5 + 0.5) * size;
