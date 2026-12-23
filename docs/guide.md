@@ -2,7 +2,9 @@
 
 The names here are those of `mapglobe::qt::GlobeView` in C++ (`globe_view.hpp`); the
 Python `GlobeWidget` has the same methods ([python.md](python.md)). The headers in
-`include/mapglobe` describe every part in full.
+`include/mapglobe` describe every part in full. Most of these calls need no Qt: they are
+those of `mapglobe::globe_view::GlobeView`, which the Qt view derives from (*Another
+platform's view*, at the end).
 
 ## Tile sets and layers
 
@@ -500,3 +502,21 @@ Sources in Web Mercator end at 85.05 degrees. Past that, where the height layer 
 data, the ground drawn goes on each meridian from the height at the limit to the pole's
 (`SOUTH_POLE_HEIGHT`, 2835 m above sea level; the sea in the north), so Antarctica's ice
 does not end in a cliff. The layer itself still has no data there.
+
+## Another platform's view
+
+`mapglobe::globe_view::GlobeView` (`mapglobe/core/globe_view.hpp`, in `mapglobe::core`) is
+the globe view without Qt: the scene, tile sets and layers, terrain, objects, the camera and
+the status text. Code that only draws on a globe can take this class, and works with every
+platform's view. `mapglobe::qt::GlobeView` derives from it and adds the frames on QRhi, the
+tiles folders, the bundled data and `QImage` overlays.
+
+Another platform derives from it in the same way. It gives the constructor a `Host`, hands
+the Host's answers to `scene()`, and draws `scene().render(device)` with its own
+`RenderDevice`. The protected functions say what else it may supply, such as the image of
+the attribution's text.
+
+Such a view has no bundled data. `set_data_url("https://example.org/globe/")` says where the
+coastlines, the stars and the geoid's grid are, under their names in `data/`. Each file is
+fetched when it is first shown. The globe does not wait for it, and `data_error()` says what
+could not be had. `set_data(file, bytes)` gives the coastlines or the stars as bytes instead.

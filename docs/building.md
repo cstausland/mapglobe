@@ -4,7 +4,7 @@
 
 | Folder | Contents |
 |---|---|
-| `include/mapglobe/core`, `src/core` | the core (`mapglobe::core`): no Qt, no GPU. The camera, the tiles and layers, the objects, the scene and its frame as plain data, the height layer, the tile store. It talks to the rest through two seams: a `Host` (files, downloads, threads) and a `RenderDevice` (`globe_device.hpp`) |
+| `include/mapglobe/core`, `src/core` | the core (`mapglobe::core`): no Qt, no GPU. The camera, the tiles and layers, the objects, the scene and its frame as plain data, the globe view without a toolkit (`globe_view.hpp`), the height layer, the tile store. It talks to the rest through two seams: a `Host` (files, downloads, threads) and a `RenderDevice` (`globe_device.hpp`) |
 | `include/mapglobe/qt`, `src/qt`, `qt` | the Qt layer (`mapglobe::qt`): the RenderDevice on QRhi (`globe_rhi`), the Qt Host (`globe_qt_host`), the tile store's reading connections and writer threads (`globe_qt_store`), `GlobeView` (all of the globe but the widget) and the thin C++ `GlobeWidget`. The shaders and the bundled data are compiled in as Qt resources |
 | `shaders`, `data` | the shaders' GLSL, and the bundled data: the basemaps' list, Natural Earth's tiles and coastlines, the geoid's grid, the stars, the height sources |
 | `bindings/python` | the Python package: `mapglobe._core` (the objects and the height layer) and `mapglobe.qt._qt` (`GlobeView`), pybind11 modules, with the Python files over them |
