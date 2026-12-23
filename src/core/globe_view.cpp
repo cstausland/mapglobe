@@ -218,10 +218,11 @@ void GlobeView::leave() {
 
 // ----------------------------------------------------------------- tile sets and layers
 
-std::vector<std::string> GlobeView::load_basemap_entries(const std::vector<gt::TileSet>& entries) {
+std::vector<std::string> GlobeView::load_basemap_entries(const std::vector<gt::TileSet>& entries,
+                                                         const std::string& root) {
     std::vector<TileSource> sources;
     for (const gt::TileSet& entry : entries) {
-        sources.push_back({entry, {}, {}, {}});
+        sources.push_back({entry, root, {}, {}});
     }
     return add_tile_sources(std::move(sources), true);
 }
@@ -309,7 +310,9 @@ void GlobeView::set_layers(const std::vector<std::string>& names) {
         // packages are added, gives it new ones)
         const auto old = layer_objects_.find(name);
         if (old != layer_objects_.end() && old->second->packages == source->packages &&
-            old->second->cache == source->cache && old->second->root == source->root) {
+            old->second->cache == source->cache && old->second->root == source->root &&
+            old->second->tile_set.folder == source->tile_set.folder &&
+            old->second->tile_set.url_template == source->tile_set.url_template) {
             layer = old->second;
         } else {
             layer = std::make_shared<gt::ImageryLayer>(name, source->tile_set, source->root);

@@ -227,8 +227,9 @@ public:
     template <auto F, typename... A>
     auto call(const A&... args) {
         using Result = typename detail::Member<decltype(F)>::Result;
-        if constexpr (number_of<F> == number_of<&GlobeView::load_basemap_entries> ||
-                      number_of<F> == number_of<&GlobeView::set_height_sources>) {
+        if constexpr (number_of<F> == number_of<&GlobeView::load_basemap_entries>) {
+            check_sources(args...);
+        } else if constexpr (number_of<F> == number_of<&GlobeView::set_height_sources>) {
             check_sources(std::get<0>(std::tie(args...)));
         }
         if constexpr (is_page_call<F>) {
@@ -266,9 +267,10 @@ private:
     std::optional<Message> follow_;
 
     explicit RemoteGlobe(std::shared_ptr<QuietHost> host);
-    /// Throws std::invalid_argument for a source without an address: the page cannot read
-    /// this computer's files.
-    static void check_sources(std::span<const globe_tiles::TileSet> sources);
+    /// Throws std::invalid_argument for a source without an address, or a place under root:
+    /// the page cannot read this computer's files.
+    static void check_sources(std::span<const globe_tiles::TileSet> sources,
+                              const std::string& root = "");
     static void check_sources(std::span<const globe_heights::HeightSource> sources);
     void settle();
     void camera_moved();

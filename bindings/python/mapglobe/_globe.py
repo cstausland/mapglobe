@@ -103,18 +103,21 @@ class Globe(GlobeCalls):
 
     Everything can be called before the page is open, and a page that is loaded again shows
     the globe as it was. The calls and the signals are those of mapglobe.qt's GlobeWidget,
-    except for what needs files or folders of tiles on this computer. The signals tell what
-    the user does; what is connected is called from a thread of the globe's own, one call at
-    a time.
+    except for heights in files on this computer. The signals tell what the user does; what
+    is connected is called from a thread of the globe's own, one call at a time.
 
     controls: a small panel on the globe, with buttons to zoom, turn north up and fill the
-    screen, and switches for the lighting, the terrain, the stars and the coastlines."""
+    screen, a choice of the maps there are (load_basemaps), and switches for the lighting,
+    the terrain, the stars and the coastlines."""
 
     def __init__(self, controls=True):
         self._controls = bool(controls)
         self._coastline_look = ("#c0304050", 1.0)  # set_coastlines()'s colour and width
         self.globe = _core.RemoteGlobe(_data_text("basemaps.json"), _data_text("heights.json"))
         self.attribution_overlay = False
+        self._attribution_asked = False
+        self._tile_keys = {}  # what a tile set's files are -> their number
+        self._tiles = {}  # number -> LocalTiles, which the server hands out
         self.viewChanged = Signal()  # ()
         self.statusChanged = Signal()  # (text)
         self.doubleClicked = Signal()  # (object_id, lon, lat, modifiers: MOD_SHIFT ...)
@@ -226,7 +229,8 @@ class Globe(GlobeCalls):
         self._events = queue.SimpleQueue()
         threading.Thread(target=_run_events, args=(self._events,), name="mapglobe signals",
                          daemon=True).start()
-        self._server = GlobeServer(files, self._controls, open_page, page_gone, take_report)
+        self._server = GlobeServer(files, self._controls, self._tiles,
+                                   open_page, page_gone, take_report)
 
     def page_count(self):
         """How many pages show the globe now."""
@@ -255,6 +259,8 @@ class Globe(GlobeCalls):
             self._events.put(None)
         for page in pages:
             page.close()
+        while self._tiles:
+            self._tiles.popitem()[1].close()
 
     def __enter__(self):
         return self
@@ -263,7 +269,8 @@ class Globe(GlobeCalls):
         self.close()
 
     def __del__(self):
-        if getattr(self, "_server", None) is not None and not sys.is_finalizing():
+        if ((getattr(self, "_server", None) is not None or getattr(self, "_tiles", None))
+                and not sys.is_finalizing()):
             self.close()
 
     def _open_page(self):
@@ -309,6 +316,15 @@ class Globe(GlobeCalls):
         """[(signal, arguments)] for one of the page's events (web/page/main.cpp)."""
         if name in ("lighting", "terrain", "stars", "coastlines"):  # the panel's switches
             getattr(self, "set_" + name)(bool(said[0]))
+            return []
+        if name == "map":
+            if said[0] in self.available_tile_sets():
+                self.set_basemap(said[0])
+            return []
+        if name == "polar":
+            if said[1] and said[0] not in self.layer_names():
+                self.set_layers(self.layer_names() + [said[0]])
+            self.set_layer_visible(said[0], bool(said[1]))
             return []
         if name in ("ruler_changed", "ruler_enabled_changed"):
             on, step, *points = said
@@ -398,17 +414,65 @@ class Globe(GlobeCalls):
         self._coastline_look = look
 
     def load_basemaps(self, tile_sets):
-        """Make tile sets available to set_layers(): a dict name -> entry as in a
-        basemaps.json, or the path of such a file. The page fetches the tiles itself, so each
-        must have an address (url_template), of a site that lets pages have them (most do);
-        ValueError otherwise. Tiles in files need mapglobe.qt. Returns the names of those the
-        globe can show. They take the place of the ones the last call gave."""
-        if isinstance(tile_sets, dict):
-            text = json.dumps(tile_sets)
-        else:
-            with open(tile_sets, encoding="utf-8") as file:
-                text = file.read()
-        return self.globe.load_basemaps(text)
+        """Make tile sets available to set_basemap(), set_layers() and the panel. tile_sets:
+
+        - a folder with a basemaps.json, or with GeoPackages of tiles (.gpkg), or both;
+        - one GeoPackage, whose tile set is named after the file;
+        - a basemaps.json, or a dict name -> entry as in one.
+
+        Tiles on this computer (an entry's "packages" and its folder, z/y/x, beside the
+        basemaps.json) are looked for first. The page fetches the others from the entry's
+        address (url_template), of a site that lets pages have them, as most do. ValueError
+        for an entry with neither.
+
+        Returns the names of those the globe can show, all over it. They take the place of the
+        ones the last call gave; a layer that is shown changes at the next set_layers(). Whose
+        maps they are is written on the globe from now on, unless set_attribution_overlay()
+        said otherwise."""
+        from mapglobe._tiles import tile_sets_of
+        entries, files = tile_sets_of(tile_sets)
+        given = {}
+        for name, entry in entries.items():
+            tiles = files.get(name)
+            if not tiles and not entry.get("url_template"):
+                raise ValueError("the tile set %s has no address (url_template), and no tiles on "
+                                 "this computer" % name)
+            given[name] = dict(entry, folder="")
+            if tiles:
+                key = json.dumps([entry, tiles.key()], sort_keys=True)
+                number = self._tile_keys.get(key)
+                if number is None:
+                    number = self._tile_keys[key] = str(len(self._tile_keys) + 1)
+                    self._tiles[number] = tiles
+                given[name]["folder"] = number
+        names = self.globe.load_basemaps(json.dumps(given), "./tiles")
+        if not self._attribution_asked:
+            GlobeCalls.set_attribution_overlay(self, True)
+        return names
+
+    def polar_tile_sets(self):
+        """The loaded tile sets in a polar projection. set_layers() puts them over a map, whose
+        pole they show."""
+        return self.globe.polar_tile_sets()
+
+    def set_attribution_overlay(self, on):
+        """Whether the names of those who made the shown maps are written in the corner. Most
+        ask for it."""
+        self._attribution_asked = True
+        super().set_attribution_overlay(on)
+
+    def set_basemap(self, name):
+        """Show this tile set as the map, over the bundled one, which is there while its tiles
+        are on their way, and under the polar ones that are shown. ValueError for a name that is
+        not in available_tile_sets()."""
+        if name not in self.available_tile_sets():
+            raise ValueError("there is no tile set %s" % name)
+        polar = self.polar_tile_sets()
+        over = [n for n in self.layer_names() if n in polar]
+        under = [] if name == "natural_earth" else ["natural_earth"]
+        self.set_layers(under + [name] + over)
+        for shown in under + [name]:
+            self.set_layer_visible(shown, True)
 
     def set_overlay(self, name, image, corner="bottom-right", margin=8.0):
         """Show an image in a corner of the view, at its own size in the screen's pixels: a

@@ -85,8 +85,8 @@ endfunction()
 
 # ----------------------------------------------------------------- mapglobe._core
 pybind11_add_module(mapglobe_python_core
-    core_module.cpp heights.cpp objects.cpp remote_globe.cpp sqlite_info.cpp helpers.hpp
-    view_calls.hpp)
+    core_module.cpp heights.cpp objects.cpp remote_globe.cpp sqlite_info.cpp tile_file.cpp
+    helpers.hpp view_calls.hpp)
 set_target_properties(mapglobe_python_core PROPERTIES OUTPUT_NAME _core)
 target_link_libraries(mapglobe_python_core PRIVATE mapglobe_core mapglobe_sqlite ${CMAKE_DL_LIBS})
 mapglobe_python_module(mapglobe_python_core "")
@@ -96,6 +96,7 @@ mapglobe_python_files(mapglobe_python_core ""
     "${MAPGLOBE_PACKAGE_SOURCE}/_globe.py"
     "${MAPGLOBE_PACKAGE_SOURCE}/_server.py"
     "${MAPGLOBE_PACKAGE_SOURCE}/_sqlite_library.py"
+    "${MAPGLOBE_PACKAGE_SOURCE}/_tiles.py"
     "${MAPGLOBE_PACKAGE_SOURCE}/_window.py")
 mapglobe_python_files(mapglobe_python_core "heights"
     "${MAPGLOBE_PACKAGE_SOURCE}/heights/__init__.py")

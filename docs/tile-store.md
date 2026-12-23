@@ -19,6 +19,9 @@ their own code. Anything that writes a store file follows sections 3 and 4.
   A lasting store there would need more: Qt's prebuilt WebAssembly build is
   single-threaded, SQLite on the browser's file storage (OPFS) needs a worker thread, and
   Emscripten's IndexedDB file system keeps the whole file in memory.
+- **A page steered by Python** (`mapglobe.Globe`) reads this computer's packages, caches and
+  folders through the small server of the Python program (`_tiles.py`), in the order of
+  section 2. Nothing is written: what is downloaded stays in the browser's own cache.
 - **The bundled tiles** (Qt resources) are folders only.
 
 `TileFiles` (`globe_qt_store.hpp`) says what a tiles folder's tiles are read from: `all`

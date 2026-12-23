@@ -180,12 +180,24 @@ TEST_CASE("remote: a call is made here and there, and a refused one goes nowhere
 
     auto map = mapglobe::globe_tiles::parse_tile_set("map", MAP);
     map.api_key = "secret";
-    CHECK(p.here.call<&GlobeView::load_basemap_entries>(std::vector{map}) ==
+    CHECK(p.here.call<&GlobeView::load_basemap_entries>(std::vector{map}, std::string()) ==
           std::vector<std::string>{"map"});
     p.here.call<&GlobeView::set_layers>(std::vector<std::string>{"base", "map"});
     CHECK(p.there.layer_names() == std::vector<std::string>{"base", "map"});
     CHECK(p.there.scene().layers().at(1)->tile_set.tile_url(1, 0, 0) ==
           "https://tiles.example/1/0/0.png?key=secret");
+
+    // Tiles the steering end hands out itself need no address, but a place
+    map.url_template.clear();
+    map.entry.clear();
+    map.folder = "7";
+    const std::vector maps{map};
+    CHECK_THROWS_AS(p.here.call<&GlobeView::load_basemap_entries>(maps, std::string()),
+                    std::invalid_argument);
+    p.here.call<&GlobeView::load_basemap_entries>(maps, std::string("./tiles"));
+    p.here.call<&GlobeView::set_layers>(p.here.layer_names()); // the shown layer changes too
+    const auto& layer = *p.there.scene().layers().at(1);
+    CHECK(layer.tile_set.tile_path(layer.root, 2, 1, 3) == "./tiles/7/2/3/1.png");
 
     p.here.call<&PageCalls::set_file>(std::string("ship.glb"), std::vector<std::uint8_t>(5));
     p.here.call<&PageCalls::set_max_pixel_ratio>(1.5);
@@ -233,7 +245,7 @@ TEST_CASE("remote: a globe that comes late is brought to the same state") {
     Pair p;
     auto& g = p.here;
     auto map = mapglobe::globe_tiles::parse_tile_set("map", MAP);
-    g.call<&GlobeView::load_basemap_entries>(std::vector{map});
+    g.call<&GlobeView::load_basemap_entries>(std::vector{map}, std::string("./tiles"));
     g.call<&GlobeView::set_layers>(std::vector<std::string>{"base", "map"});
     g.call<&GlobeView::set_layer_opacity>(std::string("map"), 0.5);
     g.call<&GlobeView::set_layer_visible>(std::string("base"), false);

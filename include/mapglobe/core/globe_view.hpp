@@ -145,8 +145,11 @@ public:
     /// Make these tile sets available: an application's own list, downloaded and kept
     /// nowhere by the view. Returns the names of those the globe can show (Web Mercator and
     /// EPSG:4326). The list replaces the one the last call gave: a tile set of that one that
-    /// is not in this one is no longer offered.
-    std::vector<std::string> load_basemap_entries(const std::vector<globe_tiles::TileSet>& entries);
+    /// is not in this one is no longer offered. root: where the Host finds tiles that are
+    /// looked for before the download, as <root>/<folder>/z/y/x.<extension>; "", or an entry
+    /// with the folder "": nowhere.
+    std::vector<std::string> load_basemap_entries(const std::vector<globe_tiles::TileSet>& entries,
+                                                  const std::string& root = "");
     /// Names of the loaded tile sets the globe can show over the whole globe (Web Mercator
     /// and EPSG:4326).
     std::vector<std::string> available_tile_sets() const;
@@ -156,8 +159,8 @@ public:
     std::vector<std::string> polar_tile_sets() const;
     std::string tile_set_title(const std::string& name) const;
     /// The imagery layers by tile set name, bottom first. Layers already shown keep their
-    /// loaded tiles, unless their store files changed (load_basemaps() again, with new
-    /// packages): set_layers(layer_names()) then gives them the new files.
+    /// loaded tiles, unless their store files, folder or address changed (load_basemaps()
+    /// again, with new packages): set_layers(layer_names()) then gives them the new ones.
     void set_layers(const std::vector<std::string>& names);
     std::vector<std::string> layer_names() const;
     void set_layer_visible(const std::string& name, bool on);

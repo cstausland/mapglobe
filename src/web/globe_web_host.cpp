@@ -42,8 +42,9 @@ WebHost* host_of_data(void* data) {
     return host_of(static_cast<int>(reinterpret_cast<std::intptr_t>(data)));
 }
 
+/// "./" begins an address beside the page.
 bool is_address(const std::string& path) {
-    return path.starts_with("https://") || path.starts_with("http://");
+    return path.starts_with("https://") || path.starts_with("http://") || path.starts_with("./");
 }
 
 std::string css_colour(const gd::Rgba& c) {

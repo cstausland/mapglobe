@@ -99,9 +99,9 @@ RemoteGlobe::RemoteGlobe(const std::string& basemaps, const std::string& heights
 
 RemoteGlobe::~RemoteGlobe() = default;
 
-void RemoteGlobe::check_sources(std::span<const gt::TileSet> sources) {
+void RemoteGlobe::check_sources(std::span<const gt::TileSet> sources, const std::string& root) {
     for (const gt::TileSet& set : sources) {
-        if (set.url_template.empty()) {
+        if (set.url_template.empty() && (root.empty() || set.folder.empty())) {
             throw std::invalid_argument("the tile set " + set.name +
                                         " has no address (url_template): a globe in a page "
                                         "cannot read tiles from this computer's files");

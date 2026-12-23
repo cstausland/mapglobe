@@ -7,14 +7,18 @@ in it: another user of the computer, or another page in the browser, does not.""
 import hmac
 import json
 import os
+import re
 import secrets
 import struct
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from mapglobe._tiles import image_type
+
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm",
          ".json": "application/json", ".jpg": "image/jpeg", ".png": "image/png",
          ".csv": "text/csv; charset=utf-8"}
+TILE = re.compile(r"tiles/(\d{1,9})/(\d{1,2})/(\d{1,9})/(\d{1,9})\.\w*", re.ASCII)  # set/z/y/x
 HEARTBEAT_S = 1.0  # so long without calls, and the page is asked whether it is still there
 MAX_REPORT = 16 << 20
 
@@ -60,7 +64,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
+        # Tile servers may ask which site wants their tiles; the secret stays here
+        self.send_header("Referrer-Policy", "strict-origin")
         if status >= 400:
             self.send_header("Connection", "close")  # what else was sent is not read
         self.end_headers()
@@ -83,6 +88,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_calls()
         elif path == "there":
             self.answer(200)
+        elif path.startswith("tiles/"):
+            self.send_tile(path)
         elif (path or "index.html") in self.server.files:
             file_path = self.server.files[path or "index.html"]
             with open(file_path, "rb") as file:
@@ -91,6 +98,18 @@ class _Handler(BaseHTTPRequestHandler):
                                              "application/octet-stream"))
         else:
             self.answer(404)
+
+    def send_tile(self, path):
+        found = TILE.fullmatch(path)
+        tiles = self.server.tiles.get(found[1]) if found else None
+        if tiles is None:
+            self.answer(404)
+            return
+        body = tiles.read(int(found[2]), int(found[4]), int(found[3]))
+        if body:
+            self.answer(200, body, image_type(body))
+        else:
+            self.answer(204)  # a 404 would be an error in the browser's console
 
     def send_calls(self):
         number, page = self.server.open_page()
@@ -143,18 +162,20 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class GlobeServer(ThreadingHTTPServer):
-    """files: address -> path. controls: whether the page has its panel.
+    """files: address -> path. controls: whether the page has its panel. tiles: number ->
+    LocalTiles, more of which may come.
     open_page() -> (number, _core.GlobePage), page_gone(number) and take_report(number, report)
     are called from the server's threads."""
 
     daemon_threads = True
     block_on_close = False
 
-    def __init__(self, files, controls, open_page, page_gone, take_report):
+    def __init__(self, files, controls, tiles, open_page, page_gone, take_report):
         super().__init__(("127.0.0.1", 0), _Handler)
         self.closed = False
         self.files = files
         self.controls = controls
+        self.tiles = tiles
         self.tickets = set()
         self.open_page = open_page
         self.page_gone = page_gone

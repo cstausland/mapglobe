@@ -124,7 +124,54 @@ def night(globe, _folder):
     globe.fly_to(40.0, 20.0, 12e6, heading=20.0, duration=0.0)
 
 
-SCENES = {"objects": objects, "night": night}
+MERCATOR = {"projection": "EPSG:3857", "top_left": [-20037508.342789244, 20037508.342789244],
+            "resolution_z0": 156543.03392804097, "matrix_size_z0": [1, 1], "tile_size": 256,
+            "min_zoom": 0, "max_zoom": 2}
+POLAR = {"projection": "EPSG:3413", "top_left": [-4194304.0, 4194304.0], "resolution_z0": 32768.0,
+         "matrix_size_z0": [1, 1], "tile_size": 256}
+
+
+def tile(path, colour, zoom):
+    """A tile of one colour, lighter by its zoom, in a darker frame."""
+    pixels = np.zeros((256, 256, 3), np.uint8)
+    pixels[:, :] = np.minimum(np.array(colour) + 25 * zoom, 255)
+    pixels[8:-8, 8:-8] = np.minimum(pixels[8:-8, 8:-8].astype(int) + 30, 255)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    png(path, pixels)
+
+
+def make_maps(folder, address=""):
+    """A folder of tiles: "red" whole, "part" its western half (the address has the rest), and
+    "ice", at the north pole."""
+    there = os.path.join(folder, "maps")
+    for z in range(3):
+        for y in range(1 << z):
+            for x in range(1 << z):
+                place = "%d/%d/%d.png" % (z, y, x)
+                tile(os.path.join(there, "red", place), (180, 30, 30), z)
+                if z == 0 or x < 1 << (z - 1):
+                    tile(os.path.join(there, "part", place), (30, 30, 180), z)
+    tile(os.path.join(there, "ice", "0/0/0.png"), (200, 220, 225), 0)
+    entries = {"red": dict(MERCATOR, title="The red map", attribution="Red & Co"),
+               "part": dict(MERCATOR, title="Half a map with a title that is much too long for it"),
+               "ice": dict(POLAR, title="Ice")}
+    if address:
+        entries["part"]["url_template"] = address + "/{z}/{x}/{y}.png"
+    with open(os.path.join(there, "basemaps.json"), "w", encoding="utf-8") as file:
+        json.dump(entries, file)
+    return there
+
+
+def maps(globe, folder):
+    """Tiles from this computer."""
+    globe.load_basemaps(make_maps(folder))
+    globe.set_attribution_overlay(False)  # its font is the platform's
+    globe.set_layers(["natural_earth", "red", "part", "ice"])
+    globe.set_layer_opacity("part", 0.7)
+    globe.fly_to(10.0, 60.0, 9e6, duration=0.0)
+
+
+SCENES = {"objects": objects, "night": night, "maps": maps}
 
 
 def picture(scene, path, folder):
@@ -151,7 +198,8 @@ def serve(folder, bare=""):
                  "rulerChanged", "rulerEnabledChanged"):
         getattr(globe, name).connect(lambda *said, name=name: heard.append([name, *said]))
     names = {"globe": globe, "heard": heard, "np": np, "math": math, "mapglobe": mapglobe,
-             "folder": folder, "show": lambda scene: SCENES[scene](globe, folder)}
+             "folder": folder, "make_maps": make_maps, "tile": tile,
+             "show": lambda scene: SCENES[scene](globe, folder)}
     print(json.dumps(globe.url), flush=True)
     for line in sys.stdin:
         *before, last = json.loads(line).split("\n")

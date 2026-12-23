@@ -136,10 +136,11 @@ void bind_remote_globe(py::module_& m) {
         .def("open_page",
              [](gr::RemoteGlobe& g) { return static_cast<PagedGlobe&>(g).open_page(); })
         .def("load_basemaps",
-             [](gr::RemoteGlobe& g, const std::string& json) {
+             [](gr::RemoteGlobe& g, const std::string& json, const std::string& root) {
                  return g.call<&GlobeView::load_basemap_entries>(
-                     mapglobe::globe_tiles::parse_tile_sets(json));
+                     mapglobe::globe_tiles::parse_tile_sets(json), root);
              })
+        .def("polar_tile_sets", &GlobeView::polar_tile_sets)
         .def("set_file",
              [](gr::RemoteGlobe& g, const std::string& path, const py::bytes& bytes) {
                  const std::string_view b = bytes;

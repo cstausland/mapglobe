@@ -80,7 +80,7 @@ const keep = (name, picture) => {
 };
 
 const CHECKS = {};
-for (const scene of ['objects', 'night']) {
+for (const scene of ['objects', 'night', 'maps']) {
   CHECKS[`the scene ${scene}`] = async (python, open) => {
     // One page sees each call as it is made, the other comes after them all
     const early = await open();
@@ -91,8 +91,12 @@ for (const scene of ['objects', 'night']) {
     keep(scene, first);
     say(await colours(early, first) > 100, 'the picture is empty');
     const late = await open();
-    await pause(300);
-    await settle(python);
+    // settle() is content with one page
+    for (const start = Date.now(); !await python.run('len(globe._reports) == 2 and ' +
+      'all(r["applied"] >= globe._pages[n].sent() and not r["view"]["busy"] for n, r in list(globe._reports.items()))');) {
+      say(Date.now() - start < (software ? 120000 : 30000), 'the late page did not settle');
+      await pause(50);
+    }
     const second = await late.picture();
     keep(`${scene}.late`, second);
     const apart = await differ(late, first, second);
@@ -254,7 +258,7 @@ time.perf_counter() - start`);
     }
     await settle(python);
     say(await python.run('globe.lighting() and globe.stars() and not globe.terrain()'), 'Python was not told');
-    const checked = () => page.run('[...document.querySelectorAll(".controls input")].map((b) => b.checked).join()');
+    const checked = () => page.run('[...document.querySelectorAll(".controls [aria-label=\\"The globe\\"] input")].map((b) => b.checked).join()');
     say(await checked() === 'true,false,true,true', `the switches: ${await checked()}`);
     keep('panel', await page.picture());
     // What Python and the keys change shows there too
@@ -274,6 +278,64 @@ time.perf_counter() - start`);
     await press('Leave full screen');
     await page.until('document.fullscreenElement === null', 'the window again', 5000);
     say(await python.run('len([h for h in heard if h[0] == "objectClicked"])') === 0, 'a button was a click on the globe');
+  },
+  'the choice of maps': async (python, open) => {
+    // Another server has the tiles that are not on this computer
+    const asked = [];
+    await python.run('tile(folder + "/green.png", (30, 180, 30), 0)');
+    const green = readFileSync(join(temporary, 'the-choice-of-maps', 'green.png'));
+    const other = createServer((ask, answer) => {
+      asked.push([ask.url, ask.headers.referer]);
+      answer.writeHead(200, {'content-type': 'image/png', 'access-control-allow-origin': '*'}).end(green);
+    });
+    await new Promise((ready) => other.listen(0, '127.0.0.1', ready));
+    try {
+      const page = await open();
+      const labels = () => page.run('[...document.querySelectorAll(".controls [role=radiogroup] label, .controls [aria-label=\\"At the poles\\"] label")].map((l) => l.title + (l.querySelector("input").checked ? "*" : ""))');
+      await settle(python);
+      say(await page.run('document.querySelector(".controls [role=radiogroup]").hidden'), 'one map is a choice');
+      await python.run(`globe.load_basemaps(make_maps(folder, "http://127.0.0.1:${other.address().port}"))
+globe.fly_to(0.0, 0.0, 9e6, duration=0.0)`);
+      await settle(python);
+      const pick = async (what) => {
+        const [x, y] = await page.run(`(() => { const r = [...document.querySelectorAll(".controls button, .controls label")]
+          .find((e) => e.title.startsWith("${what}")).getBoundingClientRect(); return [r.x + 12, r.y + r.height / 2]; })()`);
+        await click(page, x, y);
+        await pause(200);
+        await settle(python);
+      };
+      /// Which of red, green and blue is strongest west and east of the middle
+      const strongest = async () => page.run(`(async () => {
+        const image = await createImageBitmap(await (await fetch("data:image/png;base64,${(await page.picture()).toString('base64')}")).blob());
+        const context = new OffscreenCanvas(1000, 700).getContext("2d", {willReadFrequently: true});
+        context.drawImage(image, 0, 0);
+        return [430, 570].map((x) => { const p = [...context.getImageData(x, 330, 1, 1).data].slice(0, 3);
+          return "rgb"[p.indexOf(Math.max(...p))]; }).join("");
+      })()`);
+      await pick('What is shown');
+      say(`${await labels()}` === 'Natural Earth*,The red map,Half a map with a title that is much too long for it,Ice', `the list: ${await labels()}`);
+      await pick('The red map');
+      say(await strongest() === 'rr', `the red map is ${await strongest()}`);
+      say(asked.length === 0, 'another site was asked for tiles that are here');
+      await pick('Ice');
+      await pick('Half a map');
+      say(`${await python.run('globe.layer_names()')}` === 'natural_earth,part,ice', `layers: ${await python.run('globe.layer_names()')}`);
+      keep('maps.half', await page.picture());
+      say(await strongest() === 'bg', `half a map is ${await strongest()}`);
+      say(asked.length > 0 && asked.every(([url, from]) => /^\/[12]\/[1-3]\/[0-3].png$/.test(url) && from === new URL(python.address).origin + '/'),
+        `asked for ${JSON.stringify(asked)}`);
+      say((await labels()).filter((l) => l.endsWith('*')).length === 2, `the list: ${await labels()}`);
+      keep('maps.panel', await page.picture());
+      await pick('Ice');
+      say(!(await labels()).includes('Ice*'), 'the ice stays');
+      // Python chooses too
+      await python.run('globe.set_basemap("red")');
+      await settle(python);
+      say((await labels())[1] === 'The red map*' && await strongest() === 'rr', `the list: ${await labels()}`);
+      say(await python.run('globe.attribution()') === 'Red & Co | Made with Natural Earth', await python.run('globe.attribution()'));
+    } finally {
+      other.close();
+    }
   },
   'a window of its own': async (python) => {
     // The browser is started as show() does it, but out of sight and with its own profile

@@ -62,8 +62,10 @@ export async function show_globe(canvas, base, say = () => {}) {
   const show_view = answer.headers.get("X-Globe-Controls") === "1"
     ? add_controls(element.parentElement, {
       key: (name) => { program.ccall("page_key", null, ["string"], [name]); },
-      ask: (name, on) => { asked.push([name, on]); report(); },
-    }) : () => {};
+      ask: (...what) => { asked.push(what); report(); },
+    }) : null;
+  const show_maps = () => show_view?.maps(JSON.parse(program.ccall("page_maps", "string")));
+  show_maps();
   let applied = 0, told = "", sending = false, again = false, over = false;
 
   const report = async () => {
@@ -76,7 +78,7 @@ export async function show_globe(canvas, base, say = () => {}) {
       again = false;
       const view = program.ccall("page_view", "string", ["number", "number"],
                                  [element.clientWidth, element.clientHeight]);
-      show_view(JSON.parse(view));
+      show_view?.view(JSON.parse(view));
       const events = JSON.stringify([...JSON.parse(program.ccall("page_events", "string")),
                                      ...asked.splice(0)]);
       const news = `"applied": ${applied}, "view": ${view}`;
@@ -107,6 +109,7 @@ export async function show_globe(canvas, base, say = () => {}) {
       if (failed) {
         console.error(failed);
       }
+      show_maps();
       applied += piece.length;
       queueMicrotask(report);
     }

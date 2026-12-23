@@ -12,6 +12,7 @@ PYBIND11_MODULE(_core, m) {
     m.attr("__version__") = MAPGLOBE_VERSION;
     mapglobe_python::bind_objects(m);
     mapglobe_python::bind_remote_globe(m);
+    mapglobe_python::bind_tile_file(m);
     pybind11::module_ heights =
         m.def_submodule("heights", "The height layer (use the package mapglobe.heights).");
     mapglobe_python::bind_heights(heights);

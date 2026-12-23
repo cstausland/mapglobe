@@ -8,6 +8,7 @@ import http.client
 import json
 import math
 import os
+import sqlite3
 import struct
 import sys
 import tempfile
@@ -16,6 +17,7 @@ import time
 import types
 import unittest
 import urllib.parse
+import warnings
 import weakref
 from unittest import mock
 
@@ -122,7 +124,7 @@ class GlobeTest(unittest.TestCase):
         entry = {"title": "Mine", "projection": "EPSG:4326", "top_left": [-180.0, 90.0],
                  "resolution_z0": 0.703125, "matrix_size_z0": [2, 1], "tile_size": 256,
                  "min_zoom": 0, "max_zoom": 5}
-        with self.assertRaisesRegex(ValueError, "mine has no address"):
+        with self.assertRaisesRegex(ValueError, "mine has no address.*no tiles on this computer"):
             self.globe.load_basemaps({"mine": dict(entry, folder="mine", extension="png")})
         there = {"mine": dict(entry, url_template="https://example.com/{z}/{x}/{y}.png")}
         self.assertEqual(self.globe.load_basemaps(there), ["mine"])
@@ -130,6 +132,141 @@ class GlobeTest(unittest.TestCase):
         self.assertEqual(self.globe.load_basemaps(path), ["mine"])
         self.globe.set_layers(["natural_earth", "mine"])
         self.assertEqual(self.globe.layer_names(), ["natural_earth", "mine"])
+
+    MERCATOR = {"projection": "EPSG:3857", "top_left": [-20037508.342789244, 20037508.342789244],
+                "resolution_z0": 156543.03392804097, "matrix_size_z0": [1, 1], "tile_size": 256,
+                "min_zoom": 0, "max_zoom": 3}
+
+    POLAR = {"projection": "EPSG:3413", "top_left": [-4194304.0, 4194304.0],
+             "resolution_z0": 32768.0, "matrix_size_z0": [1, 1], "tile_size": 256,
+             "url_template": "https://example.com/ice/{z}/{x}/{y}.png"}
+
+    def package(self, name, tiles, **about):
+        """A GeoPackage of tiles as other programs make one. tiles: (z, x, y) -> bytes."""
+        path, m = self.file(name), 20037508.342789244
+        db = sqlite3.connect(path)
+        db.executescript("""PRAGMA application_id = 1196444487; PRAGMA user_version = 10200;
+            CREATE TABLE gpkg_spatial_ref_sys (srs_name, srs_id INTEGER PRIMARY KEY, organization,
+                organization_coordsys_id INTEGER, definition, description);
+            CREATE TABLE gpkg_contents (table_name, data_type, identifier, description,
+                last_change, min_x, min_y, max_x, max_y, srs_id INTEGER);
+            CREATE TABLE gpkg_tile_matrix_set (table_name, srs_id INTEGER, min_x, min_y, max_x,
+                max_y);
+            CREATE TABLE gpkg_tile_matrix (table_name, zoom_level INTEGER, matrix_width INTEGER,
+                matrix_height INTEGER, tile_width INTEGER, tile_height INTEGER, pixel_x_size,
+                pixel_y_size);
+            CREATE TABLE t (id INTEGER PRIMARY KEY, zoom_level INTEGER, tile_column INTEGER,
+                tile_row INTEGER, tile_data BLOB);
+            INSERT INTO gpkg_spatial_ref_sys VALUES ('', 3857, 'EPSG', 3857, '', '');""")
+        db.execute("INSERT INTO gpkg_contents VALUES "
+                   "('t', ?, 'A package', '', '', ?, ?, ?, ?, 3857)",
+                   (about.get("kind", "tiles"), -m, -m, m, m))
+        db.execute("INSERT INTO gpkg_tile_matrix_set VALUES ('t', 3857, ?, ?, ?, ?)", (-m, -m, m, m))
+        size = about.get("size", 256)
+        for z in range(4):
+            db.execute("INSERT INTO gpkg_tile_matrix VALUES ('t', ?, ?, ?, ?, ?, ?, ?)",
+                       (z, 1 << z, 1 << z, size, size) + (2 * m / size / (1 << z),) * 2)
+        db.executemany("INSERT INTO t (zoom_level, tile_column, tile_row, tile_data) VALUES "
+                       "(?, ?, ?, ?)", [key + (body,) for key, body in tiles.items()])
+        db.commit()
+        db.close()
+        return path
+
+    def tile(self, page, name, z, y, x):
+        """(status, type, body) of a tile that the page asks for."""
+        entry = self.sent[name]
+        status, headers, body = page.ask(
+            "GET", "tiles/%s/%d/%d/%d.%s" % (entry["folder"], z, y, x, entry.get("format", "png")))
+        return status, headers.get("Content-Type"), body
+
+    def load(self, tile_sets):
+        """load_basemaps(), and what it sends to the pages in self.sent."""
+        inner = self.globe.globe
+        spy = mock.Mock(wraps=inner)
+        with mock.patch.object(self.globe, "globe", spy):
+            names = self.globe.load_basemaps(tile_sets)
+        self.sent = json.loads(spy.load_basemaps.call_args[0][0])
+        return names
+
+    def test_tiles_on_this_computer(self):
+        png, jpg = b"\x89PNG....", b"\xff\xd8...."
+        os.makedirs(self.file("maps/mine/2/1"))
+        self.file("maps/mine/2/1/3.jpg", jpg)
+        self.file("maps/mine/2/1/2.jpg", b"the folder's")
+        self.package("maps/first.gpkg", {(2, 2, 1): png, (1, 0, 0): b"RIFF....WEBP"})
+        self.package("maps/other name.gpkg", {(0, 0, 0): png})
+        self.package("maps/heights.gpkg", {}, kind="2d-gridded-coverage")
+        self.file("maps/broken.gpkg", b"nothing")
+        address = "https://example.com/{z}/{x}/{y}.png"
+        self.file("maps/basemaps.json", json.dumps({
+            "mine": dict(self.MERCATOR, packages=["first.gpkg"], format="jpg"),
+            "far": dict(self.MERCATOR, url_template=address)}).encode())
+        with warnings.catch_warnings(record=True) as warned:
+            warnings.simplefilter("always")
+            self.assertEqual(self.load(self.file("maps")), ["mine", "far", "other name"])
+        self.assertEqual(len(warned), 2, [str(w.message) for w in warned])  # heights, broken
+        page = self.page()
+        self.assertEqual(self.tile(page, "mine", 2, 1, 2), (200, "image/png", png))
+        self.assertEqual(self.tile(page, "mine", 2, 1, 3), (200, "image/jpeg", jpg))
+        self.assertEqual(self.tile(page, "mine", 1, 0, 0)[1], "image/webp")
+        self.assertEqual(self.tile(page, "mine", 2, 3, 3)[0], 204)
+        self.assertEqual(self.tile(page, "other name", 0, 0, 0)[2], png)
+        self.assertEqual(self.sent["far"]["folder"], "")  # the page asks only its address
+        self.assertEqual(self.sent["other name"]["title"], "A package")
+        for path in ("tiles/99/0/0/0.png", "tiles/1/0/0/../0.png", "tiles/1/-1/0/0.png",
+                     "tiles/1/2/1/3.jpg/x", "tiles/", "tiles/1/2/1/%33.jpg"):
+            self.assertEqual(page.ask("GET", path)[0], 404, path)
+
+        # The same files keep their number, and so the shown layer its tiles
+        before = self.sent["mine"]["folder"]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            self.load(self.file("maps"))
+        self.assertEqual(self.sent["mine"]["folder"], before)
+
+        # One package, and a dict that names its files
+        path = self.file("maps/other name.gpkg")
+        self.assertEqual(self.load(path), ["other name"])
+        self.assertEqual(self.tile(page, "other name", 0, 0, 0)[2], png)
+        self.load({"a": dict(self.MERCATOR, packages=[path])})
+        self.assertEqual(self.tile(page, "a", 0, 0, 0)[2], png)
+        with self.assertRaisesRegex(ValueError, "heights"):
+            self.globe.load_basemaps(self.file("maps/heights.gpkg"))
+        with self.assertRaises(ValueError):
+            self.globe.load_basemaps(self.file("maps/broken.gpkg"))
+        with self.assertRaises(FileNotFoundError):
+            self.globe.load_basemaps(self.file("nowhere"))
+        # Another grid than the entry's
+        small = self.package("small.gpkg", {(0, 0, 0): png}, size=128)
+        with self.assertWarnsRegex(UserWarning, "another grid"):
+            with self.assertRaisesRegex(ValueError, "no tiles"):
+                self.globe.load_basemaps({"a": dict(self.MERCATOR, packages=[small])})
+        # Closed, the files are let go (Windows would not take them away)
+        self.globe.close()
+        os.remove(path)
+
+    def test_the_choice_of_maps(self):
+        globe = self.globe
+        address = "https://example.com/{z}/{x}/{y}.png"
+        entry = dict(self.MERCATOR, url_template=address, attribution="Someone")
+        globe.load_basemaps({"a": entry, "b": entry, "ice": self.POLAR})
+        self.assertTrue(globe.attribution_overlay)
+        self.assertEqual(globe.polar_tile_sets(), ["ice"])
+        globe.set_layers(["natural_earth", "a", "ice"])
+        globe.set_basemap("b")
+        self.assertEqual(globe.layer_names(), ["natural_earth", "b", "ice"])
+        page = self.page()
+        page.report(["map", "natural_earth"], ["polar", "ice", False], ["map", "gone"])
+        self.assertEqual(globe.layer_names(), ["natural_earth", "ice"])
+        self.assertEqual(globe.attribution(), "Made with Natural Earth")
+        page.report(["map", "a"], ["polar", "ice", True])
+        self.assertEqual(globe.layer_names(), ["natural_earth", "a", "ice"])
+        self.assertIn("Someone", globe.attribution())
+        with self.assertRaisesRegex(ValueError, "gone"):
+            globe.set_basemap("gone")
+        globe.set_attribution_overlay(False)
+        globe.load_basemaps({"a": entry})
+        self.assertFalse(globe.attribution_overlay)
 
     def test_the_server(self):
         page = self.page()

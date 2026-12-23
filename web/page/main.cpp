@@ -7,6 +7,7 @@
 #include <mapglobe/core/py.hpp>
 #include <mapglobe/web/globe_web_view.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <concepts>
 #include <cstdio>
@@ -173,6 +174,35 @@ EMSCRIPTEN_KEEPALIVE const char* page_events() {
     answer = "[";
     for (const std::string& event : std::exchange(page->events.waiting, {})) {
         answer += (answer.size() > 1 ? ", " : "") + event;
+    }
+    answer += "]";
+    return answer.c_str();
+}
+
+/// The maps, and the polar ones that lie over them, for a choice: a JSON array.
+EMSCRIPTEN_KEEPALIVE const char* page_maps() {
+    const auto& globe = page->globe;
+    const std::vector<std::string> polar = globe.polar_tile_sets();
+    const auto in = [](const std::vector<std::string>& list, const std::string& name) {
+        return std::find(list.begin(), list.end(), name) != list.end();
+    };
+    std::vector<std::string> names = globe.available_tile_sets();
+    names.insert(names.end(), polar.begin(), polar.end());
+    std::string map; // the one on top hides the others
+    std::vector<std::string> over;
+    for (const auto& layer : globe.scene().layers()) {
+        if (layer->visible && in(polar, layer->layer_id)) {
+            over.push_back(layer->layer_id);
+        } else if (layer->visible) {
+            map = layer->layer_id;
+        }
+    }
+    answer = "[";
+    for (const std::string& name : names) {
+        const bool shown = in(polar, name) ? in(over, name) : name == map;
+        answer += std::string(answer.size() > 1 ? ", " : "") + "{\"name\": " + json(name) +
+                  ", \"title\": " + json(globe.tile_set_title(name)) +
+                  ", \"polar\": " + json(in(polar, name)) + ", \"shown\": " + json(shown) + "}";
     }
     answer += "]";
     return answer.c_str();

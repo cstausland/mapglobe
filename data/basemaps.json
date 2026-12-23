@@ -1,6 +1,6 @@
 {
   "natural_earth": {
-    "title": "Natural Earth I, 1:50m, shaded relief and water (bundled base layer)",
+    "title": "Natural Earth",
     "projection": "EPSG:4326",
     "top_left": [-180.0, 90.0],
     "resolution_z0": 0.703125,

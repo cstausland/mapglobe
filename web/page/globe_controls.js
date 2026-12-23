@@ -12,8 +12,9 @@ const ICONS = {
 const SWITCHES = {lighting: "Lighting", terrain: "Terrain", stars: "Stars", coastlines: "Coastlines"};
 
 /// Put the panel in this element. key(name): press a key of the globe. ask(name, on): ask
-/// the program for a switch. Returns a function that shows the globe's view
-/// (page_view in main.cpp) in the panel.
+/// the program for a switch; ask("map", name) for a map and ask("polar", name, on) for
+/// a polar one, which lies over it. Returns {view, maps}, functions that show the globe's view and
+/// its maps (page_view and page_maps in main.cpp) in the panel.
 export function add_controls(place, {key, ask}) {
   const panel = document.createElement("div");
   panel.className = "controls";
@@ -51,14 +52,31 @@ export function add_controls(place, {key, ask}) {
   const shown = button("shown", "What is shown", () => open(list.hidden));
   shown.setAttribute("aria-controls", list.id);
   open(false);
+  const choice = (group, type, text, changed) => {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    const said = document.createElement("span");
+    box.type = type;
+    box.addEventListener("change", () => changed(box.checked));
+    said.textContent = text;
+    label.title = text;
+    label.append(box, said);
+    group.append(label);
+    return box;
+  };
+  const group = (label, role) => {
+    const part = document.createElement("div");
+    part.setAttribute("role", role);
+    part.setAttribute("aria-label", label);
+    list.append(part);
+    return part;
+  };
+  const maps = group("Maps", "radiogroup");
+  const caps = group("At the poles", "group");
+  const switches = group("The globe", "group");
   const boxes = {};
   for (const [name, text] of Object.entries(SWITCHES)) {
-    const label = document.createElement("label");
-    const box = boxes[name] = document.createElement("input");
-    box.type = "checkbox";
-    box.addEventListener("change", () => ask(name, box.checked));
-    label.append(box, text);
-    list.append(label);
+    boxes[name] = choice(switches, "checkbox", text, (on) => ask(name, on));
   }
   panel.append(list);
   // The mouse leaves the keys with the globe
@@ -79,7 +97,7 @@ export function add_controls(place, {key, ask}) {
   const needle = north.querySelector(".needle");
   let turned = 0;
   let last = "";
-  return (view) => {
+  const show_view = (view) => {
     // The short way round from where the needle is
     turned += ((-view.camera.heading - turned) % 360 + 540) % 360 - 180;
     needle.style.transform = `rotate(${turned}deg)`;
@@ -91,4 +109,26 @@ export function add_controls(place, {key, ask}) {
       }
     }
   };
+
+  let names = "";
+  let of_maps = [];
+  const show_maps = (all) => {
+    const now = JSON.stringify(all.map(({name, title, polar}) => [name, title, polar]));
+    if (now !== names) {
+      names = now;
+      maps.replaceChildren();
+      caps.replaceChildren();
+      of_maps = all.map(({name, title, polar}) => {
+        const box = polar
+          ? choice(caps, "checkbox", title, (on) => ask("polar", name, on))
+          : choice(maps, "radio", title, () => ask("map", name));
+        box.name = polar ? "" : "globe-map";
+        return box;
+      });
+      maps.hidden = maps.children.length < 2; // nothing to choose
+      caps.hidden = caps.children.length === 0;
+    }
+    all.forEach(({shown}, k) => { of_maps[k].checked = shown; });
+  };
+  return {view: show_view, maps: show_maps};
 }
