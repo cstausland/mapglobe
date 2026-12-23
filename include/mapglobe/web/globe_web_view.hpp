@@ -8,9 +8,14 @@
 //     globe.set_coastlines(true);
 //
 // The page's style gives the canvas its size, and the view gives it as many pixels as the
-// screen has there. It takes the mouse, the wheel and, while the canvas has the focus, the
+// screen has there (two to each CSS pixel at most, unless set_max_pixel_ratio says another
+// number). It takes the mouse, the wheel and, while the canvas has the focus, the
 // keys. On a touch screen one finger turns the globe, and two zoom, turn, move and tilt it. A
-// frame is drawn only when something has changed.
+// frame is drawn only when something has changed, and only while the canvas is in sight.
+//
+// A page may have several globes, each on its canvas; a browser keeps the graphics of about
+// sixteen canvases, some telephones' fewer. When it takes a globe's graphics away and gives
+// them back, the globe goes on as it was.
 //
 // The base layer's coarsest level (Natural Earth, zoom 0) is in the program, so there is a
 // globe at once. Its finer levels, the coastlines, the stars and the geoid's grid come from
@@ -53,15 +58,29 @@ public:
     void set_one_finger_for_page(bool on);
     bool one_finger_for_page() const { return one_finger_for_page_; }
 
+    /// The most pixels to a CSS pixel, along each side: a dense screen (a telephone's has
+    /// three or more) is drawn with fewer than it has, which is quicker. 2 by default; 0: as
+    /// many as the screen has.
+    void set_max_pixel_ratio(double ratio);
+    double max_pixel_ratio() const { return max_pixel_ratio_; }
+
+    /// The browser has taken the graphics away, and has not given them back yet.
+    bool is_context_lost() const { return context_lost_; }
+
     // The page's events (globe_web.js).
     enum class Mouse { press, move, release, double_click, leave };
     void mouse_event(Mouse event, double x, double y, int button, int modifiers);
     void wheel_event(double x, double y, double delta, int modifiers);
-    void touch_event(std::span<const globe_camera::TouchPoint> fingers, bool taken_away);
+    void touch_event(std::span<const globe_camera::TouchPoint> fingers, bool taken_away,
+                     double when);
     /// True when the globe used the key.
     bool key_event(const std::string& name, int modifiers);
     /// The canvas's size, in CSS pixels and in the screen's.
     void resized(double width, double height, int pixel_width, int pixel_height);
+    /// The canvas has come into sight, or gone out of it.
+    void shown(bool in_sight);
+    /// The graphics were taken away (false), or given back.
+    void context_changed(bool there);
 
 protected:
     const globe_device::DeviceCapabilities& capabilities() const override;
@@ -78,12 +97,19 @@ private:
     int frame_request_ = 0; // the animation frame asked for
     double width_ = 0.0;    // CSS pixels
     double height_ = 0.0;
-    int pixel_width_ = 0;
+    int pixel_width_ = 0; // the screen's
     int pixel_height_ = 0;
+    int drawn_width_ = 0; // the picture's
+    int drawn_height_ = 0;
     bool size_changed_ = false;
+    double max_pixel_ratio_ = 2.0;
+    bool shown_ = true;         // in sight
+    bool frame_missed_ = false; // a frame was asked for out of sight
+    bool context_lost_ = false;
     bool one_finger_for_page_ = false;
     std::string cursor_;
 
+    bool start_drawing();
     void request_frame();
     void draw_frame();
     void show_base_layer();

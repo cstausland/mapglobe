@@ -505,7 +505,10 @@ public:
     /// The fingers on the globe now, each time one comes down, moves or is lifted; none: the
     /// last was lifted. One finger is the left button (a tap clicks, two taps double click,
     /// a handle is dragged), two zoom, turn, move and tilt (globe_camera::TwoFingers).
-    void touch(std::span<const globe_camera::TouchPoint> fingers);
+    /// when: the time it happened, on Host::now()'s clock (nothing: now). A busy platform
+    /// tells of it late, and two taps would seem further apart than they were.
+    void touch(std::span<const globe_camera::TouchPoint> fingers,
+               std::optional<double> when = std::nullopt);
     /// The platform took the touch for something else: it ends without a click.
     void touch_cancel();
     /// The object under the logical pixel, as drawn in the last frame: (id, point index or

@@ -546,6 +546,14 @@ else is as in `mapglobe::globe_view::GlobeView`.
 - **Touch.** One finger turns the globe, and two zoom and turn it, or tilt it when they move
   up or down together. A tap is a click, and two taps zoom in. For a globe in the middle of
   a text, `set_one_finger_for_page(true)` leaves one finger to the page, which scrolls.
+- **Speed.** A screen with more than two pixels to a CSS pixel, as many telephones have, is
+  drawn with two. `set_max_pixel_ratio(1.5)` is quicker and less sharp; 0 uses every pixel.
+  Lighting costs the most, by the pixel, and more with terrain.
+- **Several globes.** Each has its canvas and its own data. A browser keeps the graphics of
+  about sixteen canvases, some telephones' fewer. A globe out of sight draws nothing.
+- **Lost graphics.** A browser may take a page's graphics away, as telephones do in the
+  background. When it gives them back the globe goes on as it was; `is_context_lost()` is
+  true meanwhile.
 
 - **The data.** The base layer's coarsest level is in the program, so there is a globe at
   once. `set_data_url` says where a copy of the `data/` folder is, for the base layer's

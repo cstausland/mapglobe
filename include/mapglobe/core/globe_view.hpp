@@ -119,7 +119,10 @@ public:
     bool key(const std::string& name, int modifiers);
     void leave();
     /// The fingers on the globe now (GlobeScene::touch), and a touch taken away from it.
-    void touch(std::span<const globe_camera::TouchPoint> fingers) { scene_->touch(fingers); }
+    void touch(std::span<const globe_camera::TouchPoint> fingers,
+               std::optional<double> when = std::nullopt) {
+        scene_->touch(fingers, when);
+    }
     void touch_cancel() { scene_->touch_cancel(); }
     /// The scene's pointer shape now ("", "move", "point", "cross").
     const std::string& pointer_shape() const { return scene_->shape; }

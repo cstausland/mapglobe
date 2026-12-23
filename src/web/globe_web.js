@@ -183,7 +183,8 @@ var LibraryMapGlobe = {
   // Listen on a canvas; 0 when the page has none by that selector
   mapglobe_js_attach__deps: ["$MapGlobe", "$UTF8ToString", "$stringToNewUTF8", "free",
                              "mapglobe_web_mouse", "mapglobe_web_wheel", "mapglobe_web_key",
-                             "mapglobe_web_resized", "mapglobe_web_touch"],
+                             "mapglobe_web_resized", "mapglobe_web_touch",
+                             "mapglobe_web_shown", "mapglobe_web_context"],
   mapglobe_js_attach: (view, selector) => {
     const canvas = document.querySelector(UTF8ToString(selector));
     if (!(canvas instanceof HTMLCanvasElement)) {
@@ -194,10 +195,24 @@ var LibraryMapGlobe = {
     const listen = (target, name, call, options) =>
       target.addEventListener(name, call, {...options, signal: stop.signal});
     const modifiers = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0);
-    const mouse = (kind, e) => {
+    const padding = () => {
+      const style = getComputedStyle(canvas);
+      return [style.paddingLeft, style.paddingTop, style.paddingRight, style.paddingBottom]
+        .map((size) => parseFloat(size) || 0);
+    };
+    // Where a mouse or a finger is on the globe's picture, which is inside the canvas's
+    // border and padding, and which the page's style may have scaled (transform)
+    const place = () => {
       const box = canvas.getBoundingClientRect();
-      _mapglobe_web_mouse(view, kind, e.clientX - box.left - canvas.clientLeft,
-                          e.clientY - box.top - canvas.clientTop, e.button ?? -1, modifiers(e));
+      const [left, top] = padding();
+      const across = box.width / canvas.offsetWidth || 1;
+      const down = box.height / canvas.offsetHeight || 1;
+      return (e) => [(e.clientX - box.left) / across - canvas.clientLeft - left,
+                     (e.clientY - box.top) / down - canvas.clientTop - top];
+    };
+    const mouse = (kind, e) => {
+      const [x, y] = place()(e);
+      _mapglobe_web_mouse(view, kind, x, y, e.button ?? -1, modifiers(e));
     };
     let pressed = 0; // buttons down since a press on the canvas
     listen(canvas, "mousedown", (e) => {
@@ -230,26 +245,24 @@ var LibraryMapGlobe = {
       const turned = e.deltaY || e.deltaX;
       // A notch is 120, away from the user above 0; it is about 100 pixels, or 3 lines
       const unit = e.deltaMode === 0 ? 1.2 : e.deltaMode === 1 ? 40 : 120;
-      const box = canvas.getBoundingClientRect();
-      _mapglobe_web_wheel(view, e.clientX - box.left - canvas.clientLeft,
-                          e.clientY - box.top - canvas.clientTop, -turned * unit, modifiers(e));
+      const [x, y] = place()(e);
+      _mapglobe_web_wheel(view, x, y, -turned * unit, modifiers(e));
     }, {passive: false});
     // The fingers: every one on the canvas, each time one changes
     const it = {canvas, onePage: false};
     let touching = false; // the globe has been told of a finger
-    const tell = (list, takenAway) => {
-      const box = canvas.getBoundingClientRect();
-      const fingers = Float64Array.from([...list].flatMap((t) => [t.identifier,
-        t.clientX - box.left - canvas.clientLeft, t.clientY - box.top - canvas.clientTop]));
+    const tell = (list, takenAway, when) => {
+      const at = place();
+      const fingers = Float64Array.from([...list].flatMap((t) => [t.identifier, ...at(t)]));
       touching = list.length > 0;
       MapGlobe.lend(new Uint8Array(fingers.buffer),
-                    (at) => _mapglobe_web_touch(view, at, list.length, takenAway ? 1 : 0));
+                    (at) => _mapglobe_web_touch(view, at, list.length, takenAway ? 1 : 0, when));
     };
     const touch = (e) => {
       if (it.onePage && e.targetTouches.length < 2) {
         // The page's; it makes a tap a mouse's click
         if (touching) {
-          tell([], false);
+          tell([], false, e.timeStamp);
           e.preventDefault();
         }
         return;
@@ -260,14 +273,14 @@ var LibraryMapGlobe = {
       if (e.type === "touchstart") {
         canvas.focus({preventScroll: true});
       }
-      tell(e.targetTouches, false);
+      tell(e.targetTouches, false, e.timeStamp);
     };
     for (const name of ["touchstart", "touchmove", "touchend"]) {
       listen(canvas, name, touch, {passive: false});
     }
-    listen(canvas, "touchcancel", () => {
+    listen(canvas, "touchcancel", (e) => {
       if (touching) {
-        tell([], true);
+        tell([], true, e.timeStamp);
       }
     });
     canvas.style.touchAction = "none";
@@ -291,7 +304,9 @@ var LibraryMapGlobe = {
       canvas.tabIndex = 0; // it can have the focus, and so the keys
     }
     const measure = (entry) => {
-      const width = canvas.clientWidth, height = canvas.clientHeight;
+      const [left, top, right, bottom] = padding();
+      const width = Math.max(canvas.clientWidth - left - right, 0);
+      const height = Math.max(canvas.clientHeight - top - bottom, 0);
       const exact = entry?.devicePixelContentBoxSize?.[0]; // whole pixels of the screen
       // Not the simulated screen's in a browser's developer tools: then the ratio's
       const pixels = (size, told) =>
@@ -313,7 +328,28 @@ var LibraryMapGlobe = {
       }, {once: true});
     };
     watch_ratio();
-    MapGlobe.views.set(view, Object.assign(it, {stop, observer}));
+    // Scrolled out of the window, or taken off the page: no frames. A little before it is
+    // seen it is drawn again.
+    const sight = new IntersectionObserver((entries) => {
+      _mapglobe_web_shown(view, entries[entries.length - 1].isIntersecting ? 1 : 0);
+    }, {rootMargin: "100px"});
+    sight.observe(canvas);
+    // The browser may take the graphics away (a telephone's, in the background) and give
+    // them back, empty
+    listen(canvas, "webglcontextlost", (e) => {
+      e.preventDefault(); // or they never come back
+      _mapglobe_web_context(view, 0);
+    });
+    listen(canvas, "webglcontextrestored", () => {
+      const gl = canvas.getContext("webgl2");
+      for (const name of gl.getSupportedExtensions() ?? []) {
+        if (!/lose_context|debug/.test(name)) {
+          gl.getExtension(name); // as Emscripten does with a new context
+        }
+      }
+      _mapglobe_web_context(view, 1);
+    });
+    MapGlobe.views.set(view, Object.assign(it, {stop, observer, sight}));
     measure();
     return 1;
   },
@@ -332,6 +368,7 @@ var LibraryMapGlobe = {
     const it = MapGlobe.views.get(view);
     it?.stop.abort();
     it?.observer.disconnect();
+    it?.sight.disconnect();
     MapGlobe.views.delete(view);
   },
 

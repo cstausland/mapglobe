@@ -6,6 +6,7 @@
 
 #include <GLES3/gl3.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
@@ -88,13 +89,7 @@ GlobeView::GlobeView(const std::string& canvas)
         // The destructor runs: the constructor this one started with has finished
         throw std::runtime_error("no WebGL 2 on the canvas " + canvas);
     }
-    emscripten_webgl_make_context_current(context_);
-    std::string gpu;
-    if (emscripten_webgl_enable_extension(context_, "WEBGL_debug_renderer_info")) {
-        const GLubyte* name = glGetString(UNMASKED_RENDERER);
-        gpu = name ? reinterpret_cast<const char*>(name) : "";
-    }
-    if (!device_.attach("WebGL 2", gpu)) {
+    if (!start_drawing()) {
         throw std::runtime_error("the globe cannot be drawn: " + device_.error);
     }
     static int last = 0;
@@ -110,6 +105,17 @@ GlobeView::GlobeView(const std::string& canvas)
     set_layers({BASE_LAYER});
     set_height_sources(built_in_height_sources(), "");
     request_frame();
+}
+
+/// Start the device on the canvas's context.
+bool GlobeView::start_drawing() {
+    emscripten_webgl_make_context_current(context_);
+    std::string gpu;
+    if (emscripten_webgl_enable_extension(context_, "WEBGL_debug_renderer_info")) {
+        const GLubyte* name = glGetString(UNMASKED_RENDERER);
+        gpu = name ? reinterpret_cast<const char*>(name) : "";
+    }
+    return device_.attach("WebGL 2", gpu);
 }
 
 GlobeView::~GlobeView() {
@@ -180,6 +186,10 @@ void GlobeView::request_frame() {
     if (id_ == 0 || frame_request_ != 0) {
         return; // not made yet, or one is on its way
     }
+    if (!shown_ || context_lost_) {
+        frame_missed_ = true; // asked for again when it can be drawn
+        return;
+    }
     frame_request_ = emscripten_request_animation_frame(
         [](double, void* id) -> bool {
             GlobeView* view = view_of(static_cast<int>(reinterpret_cast<std::intptr_t>(id)));
@@ -205,7 +215,46 @@ void GlobeView::resized(double width, double height, int pixel_width, int pixel_
     request_frame();
 }
 
+void GlobeView::set_max_pixel_ratio(double ratio) {
+    if (!(ratio >= 0.0)) {
+        throw std::invalid_argument("the most pixels to a CSS pixel must be 0 or more");
+    }
+    if (ratio != max_pixel_ratio_) {
+        max_pixel_ratio_ = ratio;
+        size_changed_ = true;
+        request_frame();
+    }
+}
+
+void GlobeView::shown(bool in_sight) {
+    shown_ = in_sight;
+    if (shown_ && std::exchange(frame_missed_, false)) {
+        request_frame();
+    }
+}
+
+void GlobeView::context_changed(bool there) {
+    emscripten_webgl_make_context_current(context_);
+    if (!there) {
+        context_lost_ = true;
+        device_.release(); // WebGL lets what is lost be deleted, and Emscripten forgets it
+        scene().gpu_lost();
+        return;
+    }
+    if (!start_drawing()) {
+        std::fprintf(stderr, "MapGlobe: the globe cannot be drawn: %s\n", device_.error.c_str());
+        return;
+    }
+    context_lost_ = false;
+    size_changed_ = true;
+    request_frame();
+}
+
 void GlobeView::draw_frame() {
+    if (!shown_ || context_lost_ || emscripten_is_webgl_context_lost(context_)) {
+        frame_missed_ = true; // shown() or context_changed() asks again
+        return;
+    }
     if (width_ < 1.0 || height_ < 1.0 || pixel_width_ < 1 || pixel_height_ < 1) {
         return; // not shown: resized() asks again
     }
@@ -213,14 +262,21 @@ void GlobeView::draw_frame() {
     if (size_changed_) {
         size_changed_ = false;
         // Now, not when the size changed: a new size empties the canvas
-        mapglobe_js_pixels(id_, pixel_width_, pixel_height_);
-        const double ratio = pixel_width_ / width_;
+        const double most = max_pixel_ratio_ > 0.0 ? max_pixel_ratio_ : 1e9;
+        const auto pixels = [most](int screen, double css) {
+            return screen <= css * most ? screen
+                                        : std::max(1, static_cast<int>(std::lround(css * most)));
+        };
+        mapglobe_js_pixels(id_, pixels(pixel_width_, width_), pixels(pixel_height_, height_));
+        // A browser gives a very large canvas fewer pixels than were asked for
+        emscripten_webgl_get_drawing_buffer_size(context_, &drawn_width_, &drawn_height_);
+        const double ratio = drawn_width_ / width_;
         scene().resize(width_, height_, ratio);
         set_device_pixel_ratio(ratio);
     }
     emscripten_webgl_make_context_current(context_);
     const globe_device::Frame frame = scene().render(device_);
-    device_.render(frame, 0, pixel_width_, pixel_height_);
+    device_.render(frame, 0, drawn_width_, drawn_height_);
     if (!device_.error.empty()) {
         std::fprintf(stderr, "MapGlobe: %s\n", device_.error.c_str());
         device_.error.clear();
@@ -278,11 +334,12 @@ void GlobeView::wheel_event(double x, double y, double delta, int modifiers) {
     wheel(x, y, delta, globe_modifiers(modifiers));
 }
 
-void GlobeView::touch_event(std::span<const globe_camera::TouchPoint> fingers, bool taken_away) {
+void GlobeView::touch_event(std::span<const globe_camera::TouchPoint> fingers, bool taken_away,
+                            double when) {
     if (taken_away) {
         touch_cancel();
     } else {
-        touch(fingers);
+        touch(fingers, when);
     }
 }
 
@@ -316,16 +373,16 @@ EMSCRIPTEN_KEEPALIVE void mapglobe_web_wheel(int view, double x, double y, doubl
     }
 }
 
-/// fingers: id, x and y of each.
+/// fingers: id, x and y of each; ms: when, on performance.now()'s clock.
 EMSCRIPTEN_KEEPALIVE void mapglobe_web_touch(int view, const double* fingers, int count,
-                                             int taken_away) {
+                                             int taken_away, double ms) {
     if (mapglobe::web::GlobeView* v = mapglobe::web::view_of(view)) {
         std::vector<mapglobe::globe_camera::TouchPoint> points;
         for (int i = 0; i < count; ++i) {
             const double* f = fingers + 3 * i;
             points.push_back({static_cast<long long>(f[0]), f[1], f[2]});
         }
-        v->touch_event(points, taken_away != 0);
+        v->touch_event(points, taken_away != 0, ms / 1000.0);
     }
 }
 
@@ -338,6 +395,18 @@ EMSCRIPTEN_KEEPALIVE void mapglobe_web_resized(int view, double width, double he
                                                int pixel_width, int pixel_height) {
     if (mapglobe::web::GlobeView* v = mapglobe::web::view_of(view)) {
         v->resized(width, height, pixel_width, pixel_height);
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE void mapglobe_web_shown(int view, int in_sight) {
+    if (mapglobe::web::GlobeView* v = mapglobe::web::view_of(view)) {
+        v->shown(in_sight != 0);
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE void mapglobe_web_context(int view, int there) {
+    if (mapglobe::web::GlobeView* v = mapglobe::web::view_of(view)) {
+        v->context_changed(there != 0);
     }
 }
 }

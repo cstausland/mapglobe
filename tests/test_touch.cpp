@@ -227,6 +227,22 @@ TEST_CASE("touch: taken away, it ends without a click") {
     CHECK(t.events.clicks == 1);
 }
 
+TEST_CASE("touch: two taps told of late are timed by when they were") {
+    Touched t;
+    const std::vector<gc::TouchPoint> finger = {{1, 400.0, 300.0}};
+    const auto tap = [&](double told, double when) {
+        t.host.clock = told;
+        t.scene.touch(finger, when);
+        t.scene.touch({}, when + 0.05);
+    };
+    tap(101.0, 100.0);
+    tap(102.0, 100.2); // told of a second later, but quick
+    CHECK(t.events.double_clicks == 1);
+    tap(110.0, 105.0);
+    tap(110.1, 106.0); // told of at once, but slow
+    CHECK(t.events.double_clicks == 1);
+}
+
 TEST_CASE("touch: with the camera input off, a tap still clicks and the camera stays") {
     Touched t;
     t.scene.set_camera_input(false);

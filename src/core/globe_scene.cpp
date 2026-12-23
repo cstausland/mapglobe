@@ -1321,7 +1321,8 @@ const globe_camera::TouchPoint* finger_of(std::span<const globe_camera::TouchPoi
 
 } // namespace
 
-void GlobeScene::touch(std::span<const globe_camera::TouchPoint> fingers) {
+void GlobeScene::touch(std::span<const globe_camera::TouchPoint> fingers,
+                       std::optional<double> when) {
     using Doing = Touch::Doing;
     constexpr int LEFT = globe_camera::BUTTON_LEFT;
     globe_camera::TouchPoint& first = touching.fingers[0];
@@ -1343,7 +1344,7 @@ void GlobeScene::touch(std::span<const globe_camera::TouchPoint> fingers) {
             // Lifted, where it was last (a tap: where it came down)
             pointer_release(first.x, first.y, LEFT, 0);
             if (touching.doing == Doing::one && !touching.moved) {
-                touching.tap_time = host.now();
+                touching.tap_time = when.value_or(host.now());
                 touching.tap_x = first.x;
                 touching.tap_y = first.y;
             }
@@ -1380,7 +1381,6 @@ void GlobeScene::touch(std::span<const globe_camera::TouchPoint> fingers) {
     }
     // One finger: the first to come down, or the one that is left
     const bool left_over = touching.doing != Doing::nothing;
-    const double now = host.now();
     first = fingers[0];
     touching.start_x = first.x;
     touching.start_y = first.y;
@@ -1388,9 +1388,9 @@ void GlobeScene::touch(std::span<const globe_camera::TouchPoint> fingers) {
     touching.doing = Doing::one;
     if (left_over) {
         controller.end_drag();
-        controller.press(first.x, first.y, LEFT, 0, now);
+        controller.press(first.x, first.y, LEFT, 0, host.now());
         controller.moved = true; // no click when it is lifted
-    } else if (now - touching.tap_time < TAPS_SECONDS &&
+    } else if (when.value_or(host.now()) - touching.tap_time < TAPS_SECONDS &&
                std::hypot(first.x - touching.tap_x, first.y - touching.tap_y) < TAPS_APART) {
         touching.tap_time = -1e9;
         touching.moved = true; // this one is no first tap

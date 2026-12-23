@@ -33,7 +33,8 @@ if (!existsSync(join(root, PAGE))) {
 const WIDTH = 1000, HEIGHT = 700, TIME = 1781000000;
 const say = (ok, what) => { if (!ok) { throw new Error(what); } };
 const same = (a, b, off = 1e-9) => Math.abs(a - b) <= off;
-const state = async (page) => JSON.parse(await page.run('Module.ccall("demo_state", "string")'));
+const state = async (page, which = 0) => JSON.parse(await page.run(
+  `Module.ccall("demo_state", "string", ["number"], [${which}])`));
 // The processor alone takes half a minute for a page with terrain, more beside others
 const settle = (page) => page.until('Module.ccall("demo_busy", "number") === 0', 'the globe',
   software ? 120000 : 30000);
@@ -210,9 +211,7 @@ const fingers = async (page, from, to, steps = 10) => {
     await page.call('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: at(k / steps)});
     await pause(20);
   }
-  if (steps > 0) {
-    await pause(200); // still at the end, so that nothing glides on
-  }
+  await pause(200); // still at the end, so that nothing glides on
   await page.call('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
   await pause(100);
 };
@@ -294,12 +293,16 @@ Object.assign(CHECKS, {
     await fingers(page, [[450, 450], [550, 450]], [[450, 350], [550, 350]]);
     const tilted = await state(page);
     say(tilted.tilt > twisted.tilt + 10, `tilt ${twisted.tilt} -> ${tilted.tilt}`);
-    // Two taps, as a double click
-    for (let k = 0; k < 2; ++k) {
-      await fingers(page, [[500, 350]], [[500, 350]], 0);
+    // Two taps, as a double click: a finger does not wait for a busy page's answers
+    const answers = [];
+    for (const type of ['touchStart', 'touchEnd', 'touchStart', 'touchEnd']) {
+      const touchPoints = type === 'touchStart' ? [{id: 0, x: 500, y: 350}] : [];
+      answers.push(page.call('Input.dispatchTouchEvent', {type, touchPoints}));
+      await pause(40);
     }
-    await pause(1500);
-    say((await state(page)).height < tilted.height * 0.8, 'two taps did not zoom in');
+    await Promise.all(answers);
+    await page.until(`JSON.parse(Module.ccall("demo_state", "string")).height < ${tilted.height * 0.8}`,
+      'two taps to zoom in', 10000);
   }},
   'one finger left to the page': {query: `${START}&one-finger`, async run(page) {
     await page.call('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 5});
@@ -326,6 +329,93 @@ Object.assign(CHECKS, {
       await settle(page);
       say(await colours(page, await page.picture()) > 100, 'the picture is empty');
     }
+  }},
+  'no more pixels than two to a CSS pixel, or as many as are asked for': {query: START, async run(page, asked, address) {
+    const width = 'document.getElementById("globe").width';
+    await page.call('Emulation.setDeviceMetricsOverride', {width: 400, height: 300, deviceScaleFactor: 3, mobile: false});
+    await page.until(`${width} === 800`, 'two pixels to each');
+    await page.call('Page.navigate', {url: `${address}/index.html?bare&${START}&max-ratio=0`});
+    await page.until(`${width} === 1200`, 'all of the screen\'s pixels');
+    await settle(page);
+    // Wider than any browser draws: fewer pixels are given
+    await page.run('document.getElementById("globe").style.cssText = "flex: none; width: 40000px; height: 60px"; 1');
+    await page.until(`${width} > 40000`, 'the wide canvas');
+    await settle(page);
+    const buffer = await page.run('document.getElementById("globe").getContext("webgl2").drawingBufferWidth');
+    say(buffer > 0 && buffer < 120000, `drawn ${buffer} pixels wide`);
+  }},
+  'a canvas with a border and padding, scaled by the page': {query: START, async run(page) {
+    await page.run(`document.getElementById('globe').style.cssText =
+      'flex: none; box-sizing: content-box; width: 600px; height: 400px; border: 10px solid red;'
+      + 'padding: 30px 50px 0 90px; transform: scale(0.5); transform-origin: 0 0'; 1`);
+    await page.until('document.getElementById("globe").width === 600', 'the new size');
+    await settle(page);
+    // The picture's middle, which shows the place under the camera
+    await mouse(page, 'mouseMoved', (10 + 90 + 300) / 2, (10 + 30 + 200) / 2);
+    await pause(300);
+    const {lon, lat} = await state(page);
+    const [, north, east] = (await page.run('Module.ccall("demo_status", "string")'))
+      .match(/([\d.]+)° ?N\D+([\d.]+)° ?E/) ?? [];
+    say(same(Number(north), lat, 0.2) && same(Number(east), lon, 0.2),
+      `the mouse at ${north} N ${east} E, the camera at ${lat} N ${lon} E`);
+  }},
+  'out of sight nothing is drawn, and in sight again it is': {query: START, async run(page) {
+    await page.run(`document.body.style.height = '5000px'; document.documentElement.style.height = 'auto';
+      document.getElementById('globe').style.flex = '0 0 700px'; scrollTo(0, 3000); 1`);
+    await pause(500);
+    const before = (await state(page)).frames;
+    await page.run('Module.ccall("demo_show", null, ["string", "number"], ["graticule", 1])');
+    await pause(500);
+    const hidden = (await state(page)).frames;
+    say(hidden === before, `${hidden - before} frames out of sight`);
+    await page.run('scrollTo(0, 0)');
+    await page.until(`JSON.parse(Module.ccall("demo_state", "string")).frames > ${hidden}`, 'a frame in sight');
+  }},
+  'the graphics taken away and given back': {noisy: true,
+    size: software ? {width: 400, height: 280} : undefined, // everything at once takes long there
+    query: `lon=14.8&lat=67.6&height=16000&tilt=65&time=${TIME}&lit&terrain&shapes&volumes&objects&stars&coastlines&graticule&attribution`,
+    before: async (address) => `&heights=${encodeURIComponent(`${address}/${HEIGHTS}`)}`,
+    async run(page) {
+      const before = await page.picture();
+      const frames = (await state(page)).frames;
+      await page.run(`window.lose = document.getElementById('globe').getContext('webgl2')
+        .getExtension('WEBGL_lose_context'); lose.loseContext(); 1`);
+      await pause(500);
+      // Calls go on meanwhile
+      for (const on of [0, 1]) {
+        await page.run(`Module.ccall("demo_show", null, ["string", "number"], ["graticule", ${on}])`);
+      }
+      say((await state(page)).frames === frames, 'frames without graphics');
+      await page.run('lose.restoreContext(); 1');
+      await page.until(`JSON.parse(Module.ccall("demo_state", "string")).frames > ${frames}`, 'a frame after it');
+      await settle(page);
+      const off = await differ(page, before, await page.picture());
+      say(off <= 0.05, `${off} % of the pixels differ`);
+      const said = page.said.filter((text) => !/CONTEXT_LOST_WEBGL: loseContext|ReadPixels/.test(text));
+      say(said.length === 0, `the console said: ${said.join('; ')}`);
+    }},
+  'three globes on a page, each its own': {query: `${START}&globes=3&graticule`, async run(page) {
+    const all = () => Promise.all([0, 1, 2].map((k) => state(page, k)));
+    const before = await all();
+    await mouse(page, 'mousePressed', 500, 350, {button: 'left', clickCount: 1}); // on the second
+    for (let x = 500; x >= 400; x -= 20) {
+      await mouse(page, 'mouseMoved', x, 350, {button: 'left', buttons: 1});
+    }
+    await pause(200);
+    await mouse(page, 'mouseReleased', 400, 350, {button: 'left', clickCount: 1});
+    await pause(300);
+    const after = await all();
+    say(after[1].lon > before[1].lon + 5 || after[1].lon < before[1].lon - 5, 'the second did not turn');
+    say([0, 2].every((k) => same(after[k].lon, before[k].lon)), 'another turned too');
+    // One taken away and made again on its canvas, the others as they were
+    await page.run('Module.ccall("demo_globe", null, ["number", "number"], [1, 0])');
+    await key(page, 'Escape', 'Escape');
+    await settle(page);
+    await page.run('Module.ccall("demo_globe", null, ["number", "number"], [1, 1])');
+    await settle(page);
+    const again = await all();
+    say(same(again[1].lon, before[1].lon) && same(again[0].lon, before[0].lon), 'not as first made');
+    say(await colours(page, await page.picture()) > 100, 'the picture is empty');
   }},
   // ---- the globe's data ---------------------------------------------------------------
   'the data that is not there stops nothing': {query: `${START}&coastlines&stars`, refuse: true,
@@ -363,10 +453,10 @@ const line = async ([name, check]) => {
   try {
     const more = check.before ? await check.before(site.address) : '';
     page = await browser.open(`${site.address}/index.html?bare&${check.query}${more}`,
-      {width: WIDTH, height: HEIGHT});
+      check.size ?? {width: WIDTH, height: HEIGHT});
     await page.until('typeof Module === "object" && !!Module.ccall', 'the program');
     await settle(page);
-    const note = await check.run(page, site.asked);
+    const note = await check.run(page, site.asked, site.address);
     // The pictures taken here make the graphics wait, which it may say
     const said = page.said.filter((text) => !text.includes('GPU stall due to ReadPixels'));
     say(check.noisy || said.length === 0, `the console said: ${said.join('; ')}`);

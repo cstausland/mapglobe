@@ -10,8 +10,8 @@
   body { display: flex; flex-direction: column; background: #101418; color: #d8dee4;
          font: 13px system-ui, sans-serif; }
   #tools { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 6px 10px; }
-  #globe { flex: 1; min-height: 0; width: 100%; display: block; }
-  #globe:focus { outline: none; }
+  canvas { flex: 1; min-height: 0; width: 100%; display: block; }
+  canvas:focus { outline: none; }
   #status { padding: 4px 10px; white-space: pre; overflow: hidden; min-height: 1.3em; }
   body.bare #tools, body.bare #status { display: none; }
 </style>
@@ -36,6 +36,11 @@
   const options = [...new URLSearchParams(location.search)];
   const given = new Map(options);
   document.body.classList.toggle("bare", given.has("bare"));
+  for (let k = Number(given.get("globes") ?? 1); k > 1; --k) {
+    const canvas = document.createElement("canvas");
+    canvas.id = `globe${k}`;
+    document.getElementById("globe").after(canvas);
+  }
   const status = document.getElementById("status");
   var Module = {
     arguments: options.map(([name, value]) => (value ? `${name}=${value}` : name)),

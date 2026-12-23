@@ -60,7 +60,9 @@ export async function start_browser(given, flags = []) {
   const program = spawn(program_path, ['--headless=new', '--remote-debugging-port=0',
     `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
-    '--disable-backgrounding-occluded-windows', ...flags, 'about:blank'],
+    '--disable-backgrounding-occluded-windows',
+    '--edge-skip-compat-layer-relaunch', // Edge would start another of itself, and end
+    ...flags, 'about:blank'],
   {stdio: ['ignore', 'ignore', 'pipe']});
   const address = await new Promise((found, failed) => {
     let said = '';
