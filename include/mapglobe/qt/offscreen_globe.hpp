@@ -34,7 +34,9 @@ struct OffscreenFrame {
     /// Each pixel's distance from the eye in metres, to the ground or the opaque mesh or
     /// model drawn there, within the depth buffer's precision; +infinity where there is none
     /// (space, the sky, and what only lines, points and labels cover). Empty when it was not
-    /// asked for, or the device cannot draw it.
+    /// asked for, or the device cannot draw it. The ground is the mesh drawn: flat between its
+    /// vertices, 32 steps to a side of a tile, so a little inside the ellipsoid. With large
+    /// tiles (the bundled map alone) a range can be some 100 m longer than to the ellipsoid.
     std::vector<float> ranges;
 
     /// The colour as an image (Format_RGBA8888).

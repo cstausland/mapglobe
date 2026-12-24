@@ -52,7 +52,10 @@ endif()
 # lodepng: the PNG decoder of the height layer (the geoid grid, and height tiles), in the
 # core, so that every Host gives the same heights. No
 # file functions: the core reads no files of its own. The encoder stays, for the tests.
+# An application may link it too, by the name mapglobe::lodepng, which is kept: it reads and
+# writes PNG files of 8 and 16 bits, grey and colour (#include <lodepng.h>).
 add_library(mapglobe_lodepng STATIC lodepng/lodepng.cpp)
+add_library(mapglobe::lodepng ALIAS mapglobe_lodepng)
 target_include_directories(mapglobe_lodepng SYSTEM PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/lodepng>")
 target_compile_definitions(mapglobe_lodepng PUBLIC LODEPNG_NO_COMPILE_DISK)

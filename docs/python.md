@@ -276,6 +276,15 @@ rgba, ranges = sensor.render()       # (768, 1024, 4) uint8 and (768, 1024) floa
 gives `None` for them. `render_image()` and `save_image(path)` give the colour as a
 `QImage` and save it.
 
+With `QT_QPA_PLATFORM=offscreen` on Windows, labels need two more lines
+([why](guide.md#frames-drawn-off-the-screen)):
+
+```python
+os.environ["QT_QPA_FONTDIR"] = r"C:\Windows\Fonts"   # before the application is made
+app = QApplication([])
+app.setFont(QFont("Segoe UI"))
+```
+
 A camera on a satellite, looking 15 degrees to the right of its track, with the top of its
 frame ahead along the track. `eye`, `vertical` (the local up) and `track` (level, along the
 track) are the application's own, as NumPy vectors in ECEF:

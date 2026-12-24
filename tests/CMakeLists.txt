@@ -1,7 +1,7 @@
 file(GLOB MAPGLOBE_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
 
 add_executable(mapglobe_tests ${MAPGLOBE_TEST_SOURCES})
-target_link_libraries(mapglobe_tests PRIVATE mapglobe_core mapglobe_doctest mapglobe_json mapglobe_lodepng
+target_link_libraries(mapglobe_tests PRIVATE mapglobe_core mapglobe_doctest mapglobe_json mapglobe::lodepng
     mapglobe_sqlite)
 mapglobe_program_options(mapglobe_tests)
 # The shared test cases (tests/cases), recorded from MapGlobe's first version, in Python.

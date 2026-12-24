@@ -57,6 +57,9 @@ Options:
   section 5).
 - `MAPGLOBE_WARNINGS_AS_ERRORS`.
 
+An application that writes or reads PNG files, such as a sensor's 16-bit grey images, can link
+MapGlobe's copy of LodePNG as `mapglobe::lodepng` (`#include <lodepng.h>`). That name is kept.
+
 ## The Python package
 
 `-DMAPGLOBE_BUILD_PYTHON=ON` builds the package with the interpreter that has PySide6 6.12

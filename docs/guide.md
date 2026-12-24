@@ -347,10 +347,22 @@ part in a thousand at the far end. Where nothing is (space, the sky, and what on
 points and labels cover) the distance is infinite. `render(false)` leaves the distances
 out, and is quicker.
 
+The ground is the mesh that is drawn, not the ellipsoid itself. Each tile's mesh is flat
+between its vertices, 32 steps to a side, and so lies a little inside the ellipsoid. Where the
+tiles are large, as with the bundled map alone, a distance can be some 100 m longer than to
+the ellipsoid. Finer tiles bring it closer.
+
 **The size.** `set_size(width, height, pixel_ratio)` changes it. `pixel_ratio` is the
 device pixels in a logical one: lines, points and labels are as wide as a widget's at that
 ratio, and 1 suits a sensor's images. A side under 1 pixel or over the device's largest
 texture is refused.
+
+**Labels on Windows without a screen.** With Qt's `offscreen` platform
+(`QT_QPA_PLATFORM=offscreen`) on Windows, Qt finds no fonts, and labels come out as boxes. Set
+`QT_QPA_FONTDIR` to the folder of the fonts, `C:\Windows\Fonts`, before the application is
+made. Qt's default font is then an arbitrary one of them, often a narrow one, so choose the
+application's too: `QGuiApplication::setFont(QFont("Segoe UI"))`. With Windows' own platform,
+the default, neither is needed.
 
 **The colours are the screen's.** They are sRGB, 8 bits a channel, as the tiles are: no
 stage before them has more. An application that models a detector turns them into linear
