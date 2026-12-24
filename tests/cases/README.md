@@ -247,5 +247,6 @@ With `full`, a summary also has:
 
     Line instances and mesh vertices have grown since the cases were recorded (by the
     measures of a measured line and its wall). A summary leaves out what they have
-    beyond the layouts above, and its `bytes` counts them in those layouts.
+    beyond the layouts above, and its `bytes` counts them in those layouts. Nor does it
+    have the rows of a line in the air that are there for a join only, not drawn.
 - `textures`: `[width, height]` each.

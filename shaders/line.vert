@@ -10,7 +10,9 @@
 // corner pair on the mitre line, computed from the same numbers in the same way, so they
 // meet exactly: no gap and no overlap (an overlap would blend twice and show as a dot).
 // Elsewhere (the ends of a part, a turn sharper than the mitre limit, a point behind the
-// near plane) the quad ends square, half a width beyond the point.
+// near plane) the quad ends square, half a width beyond the point. Where a line goes on in
+// another draw, the row beside is that draw's segment, read for the join only: its
+// distances are blank (1e30).
 //
 // Measures: a measured line (a track) draws only the part whose measures lie in the
 // draw's range. A segment outside it is left out; one across an end of it ends there,
@@ -111,7 +113,7 @@ void main()
     // plane in every depth slice: everything here but the depth is then the same in
     // each slice, and line.frag keeps each fragment in one slice only.
     float cz = -draw.extra.y * 1.002;
-    if (start_high.x > NOT_A_SEGMENT) {
+    if (start_high.x > NOT_A_SEGMENT || distance.x > NOT_A_SEGMENT) {
         gl_Position = vec4(0.0, 0.0, 2.0, 1.0);          // a row between runs: outside
         v_across = 0.0;
         v_along = 0.0;

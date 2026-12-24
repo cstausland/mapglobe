@@ -195,6 +195,73 @@ TEST_CASE("measures: densified with the path; a line's rows carry them as high a
     CHECK(row[58] == 0.0);
 }
 
+TEST_CASE("lines: a line that several chunks draw is joined where they meet") {
+    const auto at = [](const std::vector<float>& rows, std::size_t r) {
+        return rows.data() + r * gd::LINE_INSTANCE_FLOATS;
+    };
+    const auto same = [](const float* a, const float* b) {
+        return std::equal(a, a + 6, b);
+    };
+    const std::vector<double> heights = {1000.0};
+    const std::vector<std::int64_t> starts = {0};
+    // Out of a 10 degree cell and back: segments 0, 1, 3 and 4 in one chunk, 2 in another
+    const std::vector<double> lons = {5.0, 9.0, 12.0, 9.0, 5.0, 3.0};
+    const std::vector<double> lats = {61.0, 62.0, 63.0, 64.0, 65.0, 66.0};
+    const gl::LineSet set({"l", "", false}, lons, lats, starts, {}, heights, 0.1, "straight");
+    REQUIRE(set.chunks.size() == 2);
+    const std::vector<float>& near = set.chunks[0]->instances;
+    const std::vector<float>& far = set.chunks[1]->instances;
+    // blank, 0, 1, (2), (2), 3, 4, blank; and (1), 2, (3)
+    REQUIRE(near.size() == 8 * gd::LINE_INSTANCE_FLOATS);
+    REQUIRE(far.size() == 3 * gd::LINE_INSTANCE_FLOATS);
+    CHECK(set.chunks[0]->count == 6);
+    CHECK(set.chunks[1]->count == 1);
+    for (const std::size_t r : {0, 3, 4, 7}) {
+        CHECK(at(near, r)[12] > 0.5e30f); // not drawn
+    }
+    CHECK(at(near, 0)[0] > 0.5e30f);
+    CHECK(at(near, 7)[0] > 0.5e30f);
+    CHECK(same(at(near, 2) + 6, at(near, 3))); // the points they share, bit by bit
+    CHECK(same(at(near, 4) + 6, at(near, 5)));
+    CHECK(same(at(far, 0), at(near, 2)));
+    CHECK(same(at(far, 0) + 6, at(far, 1)));
+    CHECK(same(at(far, 1) + 6, at(far, 2)));
+    CHECK(same(at(far, 2) + 6, at(near, 5) + 6));
+    CHECK(gl::segment_points(near).starts.size() == 6); // four and the blank ones
+
+    // A line built whole, cut by its length only
+    std::vector<double> many(gl::CHUNK_SEGMENTS + 2);
+    for (std::size_t k = 0; k < many.size(); ++k) {
+        many[k] = 5.0 + 1e-3 * static_cast<double>(k);
+    }
+    const std::vector<double> level(many.size(), 60.0);
+    const gl::LineSet whole({"w", "", false}, many, level, starts, {}, heights, 0.1, "straight", {},
+                            {}, true);
+    REQUIRE(whole.chunks.size() == 2);
+    const std::vector<float>& start = whole.chunks[0]->instances;
+    const std::vector<float>& rest = whole.chunks[1]->instances;
+    CHECK(same(at(start, gl::CHUNK_SEGMENTS), at(rest, 0)));
+    CHECK(same(at(start, gl::CHUNK_SEGMENTS + 1), at(rest, 1)));
+
+    // On the ground: as it always was
+    const std::vector<double> zero = {0.0};
+    const gl::LineSet flat({"g", "", false}, lons, lats, starts, {}, zero, 50.0);
+    REQUIRE(flat.ground);
+    REQUIRE(flat.chunks.size() == 2);
+    CHECK(flat.chunks[0]->count == 4);
+    CHECK(at(flat.chunks[1]->instances, 0)[0] > 0.5e30f);
+
+    // A closed line's last point is its first
+    const std::vector<double> ring_lons = {1.0, 3.0, 2.0, 1.0};
+    const std::vector<double> ring_lats = {61.0, 61.0, 62.0, 61.0};
+    const gl::LineSet ring({"r", "", false}, ring_lons, ring_lats, starts, {}, heights, 0.1,
+                           "straight");
+    const std::vector<float>& closed = ring.chunks[0]->instances;
+    REQUIRE(closed.size() == 5 * gd::LINE_INSTANCE_FLOATS);
+    CHECK(same(at(closed, 0), at(closed, 3)));
+    CHECK(same(at(closed, 4), at(closed, 1)));
+}
+
 TEST_CASE("measures: line.vert's cut, in float32, where a range starts and ends between points") {
     gl::LineSet set = track_set();
     const float* rows = set.chunks[0]->instances.data();

@@ -32,7 +32,8 @@ constexpr std::size_t CHUNK_SEGMENTS = 4096; // at most this many segments per c
 /// How a line runs between its points.
 constexpr const char* PATHS[] = {"geodesic", "rhumb", "lonlat", "straight"};
 constexpr double GRATICULE_STEPS[] = {30.0, 20.0, 10.0, 5.0, 2.0, 1.0};
-constexpr double BLANK = 1e30; // the padding instances: never joined
+constexpr double BLANK = 1e30; // the padding instances: never joined. As the distances of a
+                               // row: a segment read for the join only, not drawn
 constexpr double METRES_PER_DEGREE = 111320.0;
 constexpr double MERCATOR_MAX_LAT = 89.9; // rhumb lines: where Mercator y is clamped
 constexpr float CORNERS[] = {0.0f, -1.0f, 0.0f, 1.0f, 1.0f, -1.0f, 1.0f, 1.0f};
@@ -84,7 +85,7 @@ struct Segments {
     std::vector<double> end_measures;
 };
 /// The start and end points (float64 ECEF) and measures of line instance rows
-/// (LINE_INSTANCE_FLOATS each).
+/// (LINE_INSTANCE_FLOATS each), without those that are there for a join only.
 Segments segment_points(std::span<const float> instances);
 /// The segments' parts within a measure range, as line.vert draws them: the others left
 /// out, the rest cut where the range starts and ends.
@@ -146,8 +147,10 @@ using HeightBase = std::function<void(std::span<const double> lons, std::span<co
                                       std::span<double> heights)>;
 
 /// One set of polylines with one style. Owner: LineSets. A set whose heights are all 0, that
-/// follows the globe and has no base lies on the ground. Chunk instances: a blank instance,
-/// the segments in line order, a blank instance.
+/// follows the globe and has no base lies on the ground. Chunk instances: the
+/// segments in line order, with a row before and after each run of them: the line's next segment
+/// there, which another chunk draws (read for the join only, its distances BLANK), or a blank
+/// row. A set on the ground has a blank row first and last only.
 ///
 /// measures: a value at each point, rising along each line (a time, a distance: what the
 /// application measures a track by), or none. A measured set can be cut to a range of
@@ -182,13 +185,20 @@ public:
 private:
     mutable std::shared_ptr<const globe_drape::GroundLines> ground_lines_;
 
+    /// For each segment, the ones before and after it on its line, or none.
+    struct Neighbours {
+        const std::vector<std::size_t>& before;
+        const std::vector<std::size_t>& after;
+    };
+
     void build(std::span<const double> lons, std::span<const double> lats,
                std::span<const std::int64_t> starts, std::span<const double> heights,
                std::span<const double> measures, double densify_step, const HeightBase& base,
                double& lowest, double& highest);
     void add_chunk(const std::vector<std::size_t>& index, const std::vector<Vec3>& a,
                    const std::vector<Vec3>& b, const std::vector<double>& dist_a,
-                   const std::vector<double>& dist_b, const std::vector<std::size_t>& first);
+                   const std::vector<double>& dist_b, const std::vector<std::size_t>& first,
+                   const Neighbours& beside);
 };
 
 /// A line row's measure range (60..63, pattern.z 58: line.vert), for a measured set with

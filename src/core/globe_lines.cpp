@@ -36,6 +36,9 @@ const std::map<double, std::vector<double>>& meridian_levels() {
     return levels;
 }
 
+constexpr std::size_t NO_SEGMENT = static_cast<std::size_t>(-1);
+constexpr float NOT_A_SEGMENT = 0.5e30f; // as line.vert's
+
 constexpr char LINES_MAGIC[] = "MGLINES1"; // 8 bytes, without the terminator
 
 template <typename T>
@@ -123,6 +126,9 @@ Segments segment_points(std::span<const float> instances) {
     Segments out;
     for (std::size_t i = 0; i < n; ++i) {
         const float* row = instances.data() + i * gd::LINE_INSTANCE_FLOATS;
+        if (row[12] > NOT_A_SEGMENT && row[0] < NOT_A_SEGMENT) {
+            continue; // another chunk's segment, here for the join only
+        }
         auto at = [&](int k) {
             return static_cast<double>(row[k]);
         };
@@ -372,12 +378,32 @@ void LineSet::build(std::span<const double> lons_in, std::span<const double> lat
         dist_b[k] = dist_a[k] + length[k];
     }
     segment_count = first.size();
+    // The segments before and after each on its line. A closed line's last comes before its
+    // first (not a measured one's: its range may leave out either). Lines on the ground keep
+    // square ends where chunks meet: the flat look stays the same to the pixel.
+    std::vector<std::size_t> before(first.size(), NO_SEGMENT);
+    std::vector<std::size_t> after(first.size(), NO_SEGMENT);
+    for (std::size_t k = 0, part = 0; !ground && k < first.size(); ++k) {
+        if (k > 0 && part_of[k - 1] == part_of[k]) {
+            before[k] = k - 1;
+            after[k - 1] = k;
+        } else {
+            part = k;
+        }
+        const bool last = k + 1 == first.size() || part_of[k + 1] != part_of[k];
+        if (last && k > part + 1 && point_measures.empty() && b[k].x == a[part].x &&
+            b[k].y == a[part].y && b[k].z == a[part].z) {
+            before[part] = k;
+            after[k] = part;
+        }
+    }
+    const Neighbours beside{before, after};
     if (whole) {
         // In line order
         for (std::size_t at = 0; at < first.size(); at += CHUNK_SEGMENTS) {
             std::vector<std::size_t> index(std::min(CHUNK_SEGMENTS, first.size() - at));
             std::iota(index.begin(), index.end(), at);
-            add_chunk(index, a, b, dist_a, dist_b, first);
+            add_chunk(index, a, b, dist_a, dist_b, first, beside);
         }
         return;
     }
@@ -389,14 +415,35 @@ void LineSet::build(std::span<const double> lons_in, std::span<const double> lat
         first_lats[k] = d.lats[first[k]];
     }
     for (const auto& index : gc::cell_groups(first_lons, first_lats, CHUNK_SEGMENTS)) {
-        add_chunk(index, a, b, dist_a, dist_b, first);
+        add_chunk(index, a, b, dist_a, dist_b, first, beside);
     }
 }
 
 void LineSet::add_chunk(const std::vector<std::size_t>& index, const std::vector<Vec3>& a,
                         const std::vector<Vec3>& b, const std::vector<double>& dist_a,
-                        const std::vector<double>& dist_b, const std::vector<std::size_t>& first) {
-    const std::size_t rows = index.size() + 2;
+                        const std::vector<double>& dist_b, const std::vector<std::size_t>& first,
+                        const Neighbours& beside) {
+    // The rows: the chunk's segments, and beside each run of them the segments the line has
+    // there in other chunks. Those are read only, for the join: both chunks then work out
+    // the same mitre. NO_SEGMENT: a blank row.
+    struct RowOf {
+        std::size_t segment = NO_SEGMENT;
+        bool drawn = false;
+    };
+    std::vector<RowOf> order = {{beside.before[index.front()], false}};
+    for (std::size_t r = 0; r < index.size(); ++r) {
+        if (r > 0) {
+            const std::size_t after = beside.after[index[r - 1]];
+            const std::size_t before = beside.before[index[r]];
+            if (after != index[r] && (after != NO_SEGMENT || before != NO_SEGMENT)) {
+                order.push_back({after, false});
+                order.push_back({before, false});
+            }
+        }
+        order.push_back({index[r], true});
+    }
+    order.push_back({beside.after[index.back()], false});
+    const std::size_t rows = order.size();
     const int width = gd::LINE_INSTANCE_FLOATS;
     const auto measure_at = [&](std::size_t i) {
         return point_measures.empty() ? 0.0 : point_measures[i];
@@ -404,23 +451,29 @@ void LineSet::add_chunk(const std::vector<std::size_t>& index, const std::vector
     std::vector<float> instances(rows * width, static_cast<float>(BLANK));
     std::vector<Vec3> pa;
     std::vector<Vec3> pb;
-    for (std::size_t i : index) {
-        pa.push_back(a[i]);
-        pb.push_back(b[i]);
+    for (const RowOf& at : order) {
+        pa.push_back(at.segment == NO_SEGMENT ? Vec3{} : a[at.segment]);
+        pb.push_back(at.segment == NO_SEGMENT ? Vec3{} : b[at.segment]);
     }
     const gc::HighLow ha = gc::split_high_low(pa);
     const gc::HighLow hb = gc::split_high_low(pb);
-    for (std::size_t r = 0; r < index.size(); ++r) {
-        float* row = &instances[(r + 1) * width];
+    for (std::size_t r = 0; r < rows; ++r) {
+        if (order[r].segment == NO_SEGMENT) {
+            continue;
+        }
+        float* row = &instances[r * width];
         for (int k = 0; k < 3; ++k) {
             row[k] = ha.high[r][k];
             row[3 + k] = ha.low[r][k];
             row[6 + k] = hb.high[r][k];
             row[9 + k] = hb.low[r][k];
         }
-        row[12] = static_cast<float>(dist_a[index[r]]);
-        row[13] = static_cast<float>(dist_b[index[r]]);
-        const std::size_t i = first[index[r]];
+        if (!order[r].drawn) {
+            continue; // its distances stay BLANK: line.vert leaves it out
+        }
+        row[12] = static_cast<float>(dist_a[order[r].segment]);
+        row[13] = static_cast<float>(dist_b[order[r].segment]);
+        const std::size_t i = first[order[r].segment];
         const std::array<float, 2> ma = gc::split_value(measure_at(i));
         const std::array<float, 2> mb = gc::split_value(measure_at(i + 1));
         row[14] = ma[0];
@@ -438,10 +491,15 @@ void LineSet::add_chunk(const std::vector<std::size_t>& index, const std::vector
         }
         chunk_measures.push_back(bounds);
     }
-    std::vector<Vec3> ends = pa;
-    ends.insert(ends.end(), pb.begin(), pb.end());
+    std::vector<Vec3> ends;
+    for (const std::vector<Vec3>* points_of : {&a, &b}) {
+        for (std::size_t i : index) {
+            ends.push_back((*points_of)[i]);
+        }
+    }
+    // All rows but the first and the last, which are never drawn
     chunks.push_back(
-        std::make_unique<gc::Chunk>(ends, std::move(instances), static_cast<int>(index.size())));
+        std::make_unique<gc::Chunk>(ends, std::move(instances), static_cast<int>(rows - 2)));
 }
 
 const globe_drape::GroundLines& LineSet::ground_lines() const {

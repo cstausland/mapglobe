@@ -188,6 +188,42 @@ std::vector<double> floats_of(const std::vector<std::uint8_t>& bytes) {
 constexpr std::size_t RECORDED_LINE_FLOATS = 14; // without the measures
 constexpr std::size_t RECORDED_MESH_BYTES = 40;  // without the measure
 
+/// A line chunk's rows as they were recorded: its segments between two blank rows, without the
+/// rows inside that are not drawn (globe_lines::LineSet: other chunks' segments, there for a
+/// join).
+std::vector<double> recorded_line_rows(const std::vector<double>& all) {
+    constexpr std::size_t width = gd::LINE_INSTANCE_FLOATS;
+    constexpr double not_a_segment = 0.5e30;
+    const std::size_t count = all.size() / width;
+    bool joined = false;
+    for (std::size_t i = 0; i < count; ++i) {
+        joined = joined || (all[i * width + 12] > not_a_segment && all[i * width] < not_a_segment);
+    }
+    if (!joined) {
+        return all;
+    }
+    const std::vector<double> blank(width, static_cast<double>(1e30f));
+    std::vector<double> rows = blank;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (all[i * width + 12] < not_a_segment) {
+            const auto row = all.begin() + static_cast<std::ptrdiff_t>(i * width);
+            rows.insert(rows.end(), row, row + static_cast<std::ptrdiff_t>(width));
+        }
+    }
+    rows.insert(rows.end(), blank.begin(), blank.end());
+    return rows;
+}
+
+/// How many of a line draw's instances were recorded.
+int recorded_instances(const gd::RecordingDevice& device, const gd::DrawCommand& d) {
+    if (d.pipeline != gd::PIPELINE_LINE || !device.buffers.contains(d.instance_buffer)) {
+        return d.instance_count;
+    }
+    const std::vector<double> all = floats_of(device.buffers.at(d.instance_buffer).second);
+    const std::size_t left_out = all.size() - recorded_line_rows(all).size();
+    return d.instance_count - static_cast<int>(left_out / gd::LINE_INSTANCE_FLOATS);
+}
+
 /// The floats per vertex or instance, by pipeline and role (GlobeDevice); 0: unknown.
 std::size_t float_layout(int pipeline, const std::string& role) {
     if (pipeline == gd::PIPELINE_SURFACE && role == "vertex") {
@@ -245,7 +281,7 @@ json buffer_summary(const gd::RecordingDevice& device, int handle, int pipeline,
     }
     if (pipeline == gd::PIPELINE_LINE && role == "instance" && !data.empty() &&
         data.size() % (4 * gd::LINE_INSTANCE_FLOATS) == 0) {
-        const std::vector<double> all = floats_of(data);
+        const std::vector<double> all = recorded_line_rows(floats_of(data));
         const std::size_t count = all.size() / gd::LINE_INSTANCE_FLOATS;
         std::vector<double> table;
         for (std::size_t i = 0; i < count; ++i) {
@@ -315,7 +351,7 @@ json frame_summary(const gd::RecordingDevice& device, const gd::Frame& frame, bo
                 const int texture = texture_number(d.texture);
                 const int instance = buffer_number(d.instance_buffer, d.pipeline, "instance");
                 draws.push_back(json::array({d.pipeline, vertex, index, d.index_count, texture,
-                                             instance, d.instance_count}));
+                                             instance, recorded_instances(device, d)}));
             }
             json entry = {{"near", num(slice.near_plane)},
                           {"far", num(slice.far_plane)},

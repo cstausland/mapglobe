@@ -1023,6 +1023,33 @@ class CppWidgetTest(WidgetChecks, unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.globe.load_heights(heights_file=os.path.join(folder.name, "none.json"))
 
+    def test_a_see_through_line_is_drawn_once(self):
+        import numpy
+        globe = cpp_impl.OffscreenGlobe(600, 400, 1.0)
+        self.assertTrue(globe.is_valid(), globe.error())
+        globe.fly_to(20.0, 60.0, 4_000_000.0, duration=0.0)
+        self.assertTrue(globe.settle())
+        empty = globe.render(False)[0][:, :, 1].astype(float)
+
+        def opacity():
+            self.assertTrue(globe.settle())
+            return 1.0 - globe.render(False)[0][:, :, 1] / empty       # red covers the green
+        turns = numpy.linspace(0.0, 2.0 * numpy.pi, 13)
+        lines = {
+            "over cells": ([(4.0 + 3.0 * k, 58.0 + k % 2 * 2.0, 200e3) for k in range(12)], None),
+            "long": ([(5.0 + 30.0 * k / 5000, 60.0, 200e3) for k in range(5001)],
+                     (numpy.eye(3), (0.0, 0.0, 0.0))),
+            "closed": ([(20.0 + 9.0 * numpy.cos(t), 60.0 + 5.0 * numpy.sin(t), 200e3)
+                        for t in turns[:-1]], None)}
+        for name, (points, transform) in lines.items():
+            globe.add_object(self.impl.ShapeItem(
+                [points], closed=name == "closed", colour="#bfff0000", width=8.0,
+                interpolation="straight", altitude_mode="ellipsoid", transform=transform), "line")
+            drawn = opacity()
+            self.assertGreater((drawn > 0.7).sum(), 1500, name)
+            # 0.75, and what rounding adds where segments are far below a pixel; twice is 0.94
+            self.assertLess(drawn.max(), 0.85, name)
+
     def test_a_symbol_on_a_slope_is_whole(self):
         tests = os.path.dirname(os.path.abspath(__file__))
         if tests not in sys.path:
