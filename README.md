@@ -135,14 +135,16 @@ with layer.prepare(area=(10.0, 59.0, 11.5, 60.5), detail_m=30.0) as p:
 ## C++
 
 MapGlobe builds inside another CMake project, through `FetchContent` or
-`add_subdirectory`, and offers two targets: `mapglobe::core` (no Qt, no GPU) and
-`mapglobe::qt` (the widget). Its tests and programs are then left out.
+`add_subdirectory`, and offers `mapglobe::core` (no Qt, no GPU), `mapglobe::qt` (the
+widget) and, built with Emscripten, `mapglobe::web` (the globe in a web page, without Qt:
+[the guide](https://github.com/cstausland/mapglobe/blob/main/docs/guide.md#in-a-web-page)).
+Its tests and programs are then left out.
 
 ```cmake
 include(FetchContent)
 FetchContent_Declare(mapglobe
     GIT_REPOSITORY https://github.com/cstausland/mapglobe.git
-    GIT_TAG v0.4.0)
+    GIT_TAG v0.5.0)
 FetchContent_MakeAvailable(mapglobe)
 target_link_libraries(my_app PRIVATE mapglobe::qt)
 ```
