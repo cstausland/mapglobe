@@ -405,9 +405,9 @@ globe.show(900, 600, block=False)`);
       say(`${await size()}` === '960,400', `the globe is ${await size()}`);
       say(await colours(page, await page.picture()) > 100, 'the picture is empty');
       await drag(page, [975, 427], [975, 577]);
+      const taller = await until(size, ([, height]) => same(height, 550, 5)); // on the way until then
       await settle(python);
       keep('notebook', await page.picture());
-      const taller = await size();
       say(same(taller[1], 550, 5), `dragged taller, the globe is ${taller}`);
       return `dragged from 400 to ${taller[1]} pixels high`;
     } finally {
