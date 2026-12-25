@@ -27,7 +27,8 @@ def check_page():
     print("mapglobe", mapglobe.__version__, "in", package)
     with mapglobe.Globe() as globe:
         for name, start in (("", b"<!doctype html>"), ("globe_page.js", b"//"),
-                            ("globe_controls.js", b"//"), ("mapglobe_page.js", b""),
+                            ("globe_controls.js", b"//"), ("notebook_cell.js", b"//"),
+                            ("mapglobe_page.js", b""),
                             ("mapglobe_page.wasm", b"\0asm"),
                             ("data/natural_earth/2/0/0.jpg", b"\xff\xd8")):
             with urllib.request.urlopen(globe.url + name, timeout=30) as answer:
@@ -55,7 +56,7 @@ def main():
     assert importlib.util.find_spec("PySide6") is None, "PySide6 is here already"
     check_page()
     check_runtime()
-    unittests("test_package.py", "test_globe.py", "test_height_layer.py")
+    unittests("test_package.py", "test_globe.py", "test_channel.py", "test_height_layer.py")
     if "--without-qt" in sys.argv:
         return
     wanted = [r.split(";")[0].strip() for r in importlib.metadata.requires("mapglobe")

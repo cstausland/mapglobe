@@ -153,10 +153,12 @@ An application of its own adds MapGlobe with `MAPGLOBE_BUILD_WEB` on, and links
 - `tests/web/check_python.mjs`: `mapglobe.Globe`, the Python package's globe that a browser
   draws, in the same way: `node tests/web/check_python.mjs`, after the `web` preset and the
   Python package are built. `--qt` holds its pictures against `OffscreenGlobe`'s. To use
-  such a build by hand, set `MAPGLOBE_WEB_DIR` to `build/web/web/page`.
+  such a build by hand, set `MAPGLOBE_WEB_DIR` to `build/web/web/page`. One check shows the
+  globe over a notebook's channel (`_channel.py`, `notebook_cell.js`) that loses messages.
 - `tests/python`: `python -m unittest discover -s tests/python`, with the package built
   (`MAPGLOBE_PYTHON_PATH` names another folder than `build/msvc/python`).
-  Those that need PySide6 are left out without it. `test_notebook.py` runs the notebook of
+  Those that need PySide6 are left out without it. `test_channel.py` checks that channel
+  without a browser or a notebook. `test_notebook.py` runs the notebook of
   `examples` (it needs the page, and Chrome, Edge, Brave or Chromium, and fetches some map
   tiles).
 - `tools/run_notebook.py examples/globe.ipynb` runs the notebook without Jupyter and saves its

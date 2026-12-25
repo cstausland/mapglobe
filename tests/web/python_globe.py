@@ -189,6 +189,116 @@ def picture(scene, path, folder):
     del globe, app
 
 
+CELL = b"""<!doctype html><body style="margin: 20px"><div id="cell"></div><p>below</p>
+<script type="module">
+import widget from "/widget.js";
+const listening = new Set();
+let sending = Promise.resolve(); // one after the other
+window.model = {
+  get: (name) => ({width: 0, height: 400})[name],
+  on: (_, f) => listening.add(f),
+  off: (_, f) => listening.delete(f),
+  send: (message) => {
+    sending = sending.then(() => fetch("/said", {method: "POST", body: JSON.stringify(message)}));
+  },
+};
+(async () => {
+  for (;;) {
+    const answer = await (await fetch("/next")).arrayBuffer();
+    if (answer.byteLength > 0) {
+      const size = new DataView(answer).getUint32(0, true);
+      const message = JSON.parse(new TextDecoder().decode(new Uint8Array(answer, 4, size)));
+      const body = new DataView(answer, 4 + size);
+      [...listening].forEach((f) => f(message, body.byteLength ? [body] : []));
+    }
+  }
+})();
+window.end = await widget.render({model, el: document.getElementById("cell")});
+</script>"""
+
+
+class Notebook:
+    """A notebook on another computer, without Jupyter: url is a page with a cell that shows
+    the globe over a channel which loses messages. lost: how many of 100 are, to the page and
+    from it. While a cell runs (with notebook.busy:) Python hears nothing."""
+
+    def __init__(self, globe, lost=(0, 0), seed=1):
+        import queue
+        import random
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from mapglobe._channel import Channel
+        self.lost = lost
+        self.sent = 0
+        self.missed = [0, 0]
+        self.busy = threading.Lock()
+        to_page, to_python = queue.Queue(), queue.Queue()
+        chance = random.Random(seed)
+        script = globe._files()["notebook_cell.js"]
+        globe._begin()
+
+        def is_lost(way):
+            gone = chance.random() * 100 < self.lost[way]
+            self.missed[way] += gone
+            return gone
+
+        def send(content, buffers):
+            self.sent += 1
+            if not is_lost(0):
+                head = json.dumps(content).encode()
+                to_page.put(struct.pack("<I", len(head)) + head + b"".join(buffers or []))
+        self.channel = Channel(globe, globe._files(), send)
+
+        def hear():
+            while True:
+                said = to_python.get()
+                with self.busy:
+                    self.channel.hear(said)
+        threading.Thread(target=hear, daemon=True).start()
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *_):
+                pass
+
+            def give(self, body, kind="text/html"):
+                self.send_response(200)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                if self.path == "/widget.js":
+                    with open(script, "rb") as file:
+                        self.give(file.read(), "text/javascript")
+                elif self.path == "/next":
+                    try:
+                        body = to_page.get(timeout=1.0)
+                    except queue.Empty:
+                        body = b""
+                    self.give(body, "application/octet-stream")
+                else:
+                    self.give(CELL)
+
+            def do_POST(self):
+                said = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if not is_lost(1):
+                    to_python.put(said)
+                self.give(b"")
+
+        class Server(ThreadingHTTPServer):
+            daemon_threads = True
+
+            def handle_error(self, *_):
+                pass  # the page went away
+
+        server = Server(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.url = "http://127.0.0.1:%d/" % server.server_address[1]
+
+
 def serve(folder, bare=""):
     make_files(folder)
     globe = mapglobe.Globe(controls=not bare)
@@ -199,7 +309,7 @@ def serve(folder, bare=""):
         getattr(globe, name).connect(lambda *said, name=name: heard.append([name, *said]))
     names = {"globe": globe, "heard": heard, "np": np, "math": math, "mapglobe": mapglobe,
              "folder": folder, "make_maps": make_maps, "tile": tile,
-             "png": png,
+             "png": png, "Notebook": Notebook,
              "show": lambda scene: SCENES[scene](globe, folder)}
     print(json.dumps(globe.url), flush=True)
     for line in sys.stdin:

@@ -415,6 +415,44 @@ globe.show(900, 600, block=False)`);
       notebook.close();
     }
   },
+  'in a cell on another computer': async (python) => {
+    // Of 100 messages 10 are lost on the way to the page, and 5 on the way from it
+    const url = await python.run('notebook = Notebook(globe, (10, 5))\n' +
+      'globe.add_object(mapglobe.LabelItem(10.0, 60.0, "a label"), "label")\n' +
+      'globe.fly_to(10.0, 60.0, 2e6, duration=0.0)\nnotebook.url');
+    const page = await browser.open(url, SIZE);
+    try {
+      await settle(python);
+      say(await colours(page, await page.picture()) > 100, 'the picture is empty');
+      const count = () => python.run('sum(h[0] == "objectClicked" for h in heard)');
+      for (let i = 1; i <= 12; ++i) {
+        await mouse(page, 'mouseMoved', 500, 220);
+        await mouse(page, 'mousePressed', 500, 220, {button: 'left', clickCount: 1});
+        await mouse(page, 'mouseReleased', 500, 220, {button: 'left', clickCount: 1});
+        say(await until(count, (n) => n >= i) === i, `click ${i} was heard ${await count()} times`);
+        await mouse(page, 'mouseMoved', 300, 300);
+      }
+      // A running cell moves the label, and hears nothing
+      await python.run('import time\nwith notebook.busy:\n    for i in range(100):\n' +
+        '        globe.add_object(mapglobe.LabelItem(10.0 + i * 0.05, 60.0, "a label"), "label")\n' +
+        '        time.sleep(0.05)\n    time.sleep(1)\n1');
+      await settle(python);
+      // Python has let go of the page: it begins again
+      await python.run('notebook.channel._drop(next(iter(notebook.channel._views)))');
+      await mouse(page, 'mouseMoved', 500, 300);
+      await settle(python);
+      keep('cell', await page.picture());
+      const missed = await python.run('[notebook.sent, *notebook.missed]');
+      say(missed[1] > 5 && missed[2] > 0, `only ${missed} were lost`);
+      await python.run('globe.close()');
+      await page.until(`document.querySelector('iframe').contentDocument.getElementById('message').textContent.includes('has ended')`,
+        'the word that the program has ended');
+      await page.run('end()');
+      return `${missed[1]} of ${missed[0]} messages to the page were lost, and ${missed[2]} from it`;
+    } finally {
+      await page.close();
+    }
+  },
   'the program ends': async (python, open) => {
     const page = await open();
     await settle(python);

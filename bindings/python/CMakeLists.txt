@@ -94,6 +94,8 @@ mapglobe_python_module(mapglobe_python_core "")
 mapglobe_python_files(mapglobe_python_core ""
     "${MAPGLOBE_PACKAGE_SOURCE}/__init__.py"
     "${MAPGLOBE_PACKAGE_SOURCE}/_calls.py"
+    "${MAPGLOBE_PACKAGE_SOURCE}/_cell.py"
+    "${MAPGLOBE_PACKAGE_SOURCE}/_channel.py"
     "${MAPGLOBE_PACKAGE_SOURCE}/_globe.py"
     "${MAPGLOBE_PACKAGE_SOURCE}/_server.py"
     "${MAPGLOBE_PACKAGE_SOURCE}/_sqlite_library.py"
@@ -126,7 +128,8 @@ endforeach()
 # The page of mapglobe.Globe, when it has been built (MAPGLOBE_PAGE_DIR)
 set(page_files "")
 set(page_missing "")
-foreach(file index.html globe_controls.js globe_page.js mapglobe_page.js mapglobe_page.wasm)
+foreach(file index.html globe_controls.js globe_page.js notebook_cell.js mapglobe_page.js
+        mapglobe_page.wasm)
     list(APPEND page_files "${MAPGLOBE_PAGE_DIR}/${file}")
     if(NOT EXISTS "${MAPGLOBE_PAGE_DIR}/${file}")
         list(APPEND page_missing "${file}")

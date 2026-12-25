@@ -89,8 +89,10 @@ export async function draw_picture(canvas, base, id) {
 }
 
 /// Show the globe on the canvas this CSS selector finds. base: the server's address, ending
-/// in "/". say(text) shows a message to the user ("": none).
-export async function show_globe(canvas, base, say = () => {}) {
+/// in "/". say(text) shows a message to the user ("": none). again() loads the page again, and
+/// gone() tells the program that it has gone.
+export async function show_globe(canvas, base, {say = () => {}, again: begin = () => location.reload(),
+                                                gone = null} = {}) {
   const [answer, program] = await Promise.all([fetch(`${base}calls`), make_program()]);
   if (!answer.ok) {
     throw new Error(`the program answered ${answer.status}`);
@@ -141,8 +143,8 @@ export async function show_globe(canvas, base, say = () => {}) {
   };
   program.onglobeevent = () => queueMicrotask(report);
   const timer = setInterval(report, REPORT_MS);
-  addEventListener("pagehide", () => navigator.sendBeacon(`${base}events/${number}`, "null"));
-  addEventListener("pageshow", ({persisted}) => persisted && location.reload()); // come back to
+  addEventListener("pagehide", () => (gone ? gone() : navigator.sendBeacon(`${base}events/${number}`, "null")));
+  addEventListener("pageshow", ({persisted}) => persisted && begin()); // come back to
 
   try {
     for await (const piece of pieces(answer.body.getReader())) {
@@ -161,7 +163,7 @@ export async function show_globe(canvas, base, say = () => {}) {
   clearInterval(timer);
   // Let go because it read too slowly, the program is still there: begin again
   if (await fetch(`${base}there`).then((a) => a.ok, () => false)) {
-    location.reload();
+    begin();
     return;
   }
   say("The program that steers this globe has ended.");

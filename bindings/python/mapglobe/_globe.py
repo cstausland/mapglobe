@@ -246,10 +246,27 @@ class Globe(GlobeCalls):
                 self._start()
             return self._server.url
 
-    def _start(self):
-        from mapglobe._server import GlobeServer, files_under
+    @staticmethod
+    def _files():
+        """Address -> path for the files a page asks for."""
+        from mapglobe._server import files_under
         files = files_under(_page_folder())
         files.update(files_under(_DATA, "data/"))
+        return files
+
+    def _begin(self):
+        """Be ready for what the pages say."""
+        with self._changed:
+            if self._closed:
+                raise RuntimeError("the globe is closed")
+            if self._events is None:
+                self._events = queue.SimpleQueue()
+                threading.Thread(target=_run_events, args=(self._events,),
+                                 name="mapglobe signals", daemon=True).start()
+
+    def _start(self):
+        from mapglobe._server import GlobeServer
+        files = self._files()
         # The server's threads do not keep the globe alive
         me = weakref.ref(self)
 
@@ -269,9 +286,7 @@ class Globe(GlobeCalls):
             if globe is not None:
                 globe._take_report(number, report)
 
-        self._events = queue.SimpleQueue()
-        threading.Thread(target=_run_events, args=(self._events,), name="mapglobe signals",
-                         daemon=True).start()
+        self._begin()
         self._server = GlobeServer(files, self._controls, self._tiles,
                                    open_page, page_gone, take_report)
 
@@ -341,6 +356,7 @@ class Globe(GlobeCalls):
             pages = list(self._pages.values())
         if server is not None:
             server.close(wait)  # first: a page that is let go looks whether it is still there
+        if self._events is not None:
             self._events.put(None)
         for page in pages:
             page.close()
@@ -354,7 +370,7 @@ class Globe(GlobeCalls):
         self.close()
 
     def __del__(self):
-        if ((getattr(self, "_server", None) is not None or getattr(self, "_tiles", None))
+        if ((getattr(self, "_events", None) is not None or getattr(self, "_tiles", None))
                 and not sys.is_finalizing()):
             self._end(wait=False)
 
