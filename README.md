@@ -175,6 +175,8 @@ globe.show();
 - [A notebook](https://github.com/cstausland/mapglobe/blob/main/examples/globe.ipynb) that shows most of it.
 - [Building and testing](https://github.com/cstausland/mapglobe/blob/main/docs/building.md): from source, on the desktop and for the
   browser, and the tests.
+- [How the code fits together](https://github.com/cstausland/mapglobe/blob/main/docs/architecture.md): for reading, changing or
+  building on the code.
 - [The tile store](https://github.com/cstausland/mapglobe/blob/main/docs/tile-store.md): the file format and its rules.
 
 ## Building from source

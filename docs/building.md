@@ -1,5 +1,7 @@
 # Building and testing
 
+How the parts of the code work together is in [architecture.md](architecture.md).
+
 ## The source
 
 | Folder | Contents |
