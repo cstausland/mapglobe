@@ -3,7 +3,8 @@ page that only shows the file, as GitHub's does, has the pictures.
 
     python tools/run_notebook.py examples/globe.ipynb
 
-Each code cell runs in turn, and the value of its last line is its result, as in Jupyter. In
+Each code cell runs in turn, and the value of its last line is its result, as in Jupyter; a cell
+that installs something (%pip) does not, since MapGlobe is there. In
 place of a live globe (Globe.show()), which a file cannot hold, there is a picture of it.
 MapGlobe is taken from where the tests take it (docs/building.md); the pictures need Chrome,
 Edge, Brave or Chromium."""
@@ -63,6 +64,9 @@ def run(notebook):
                 continue
             count += 1
             outputs = []
+            if "".join(cell["source"]).startswith("%pip"):
+                cell["execution_count"] = count
+                continue
             tree = ast.parse("".join(cell["source"]))
             last = None
             if tree.body and isinstance(tree.body[-1], ast.Expr):

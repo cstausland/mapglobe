@@ -6,7 +6,7 @@ There are two globes, and two ways to install:
 |---|---|---|
 | The globe | `mapglobe.Globe` | that, and `mapglobe.qt.GlobeWidget` |
 | Where it is shown | a window of its own, or a Jupyter notebook's cell | in your PySide6 application's own window, among its other widgets |
-| What draws it | a browser on the computer (WebGL 2) | Qt: Direct3D, Vulkan, Metal or OpenGL |
+| What draws it | your browser (WebGL 2) | Qt: Direct3D, Vulkan, Metal or OpenGL |
 | What is installed with it | NumPy | NumPy and PySide6-Essentials (about 80 MB to download) |
 | For | scripts, notebooks, looking at data | desktop applications made with Qt |
 
@@ -88,6 +88,8 @@ notebook's page is opened, or reload the page after it. `show()` finds out by it
 on a JupyterHub, in GitHub's Codespaces and where Python was started over SSH; elsewhere say
 `show(remote=True)`. The one difference: while a cell runs, Python does not hear of clicks until
 the cell has ended, or waits in `settle()`, `picture()` or `wait()`.
+[An example to open in Colab](https://colab.research.google.com/github/cstausland/mapglobe/blob/main/examples/colab.ipynb)
+is in [examples/colab.ipynb](../examples/colab.ipynb).
 
 **Signals** tell what the user does: `objectClicked`, `emptyClicked`, `objectHovered`,
 `viewChanged`, `handleDragged` and the others of `GlobeWidget` (below). `connect(function)` has

@@ -49,7 +49,7 @@ There are two ways to install it for Python:
 |---|---|---|
 | The globe | `mapglobe.Globe` | that, and `mapglobe.qt.GlobeWidget` |
 | Where it is shown | a window of its own, or a Jupyter notebook's cell | in your PySide6 application's own window, among its other widgets |
-| What draws it | a browser on the computer (WebGL 2) | Qt: Direct3D, Vulkan, Metal or OpenGL |
+| What draws it | your browser (WebGL 2) | Qt: Direct3D, Vulkan, Metal or OpenGL |
 | What is installed with it | NumPy | NumPy and PySide6-Essentials (about 80 MB to download) |
 | For | scripts, notebooks, looking at data | desktop applications made with Qt |
 
@@ -95,6 +95,12 @@ those that maps and heights are downloaded from.
 The notebook [examples/globe.ipynb](https://github.com/cstausland/mapglobe/blob/main/examples/globe.ipynb)
 shows places, lines, areas, data from NumPy, maps, terrain, something that moves, and clicks
 answered in Python.
+
+**In Google Colab or on a JupyterHub** (from version 0.6), where Python runs on another computer
+than your browser, `show()` sends the globe over the notebook's own connection. That needs
+`pip install "mapglobe[notebook]"`, which adds anywidget; reload the notebook's page after it if
+the globe does not come. There is
+[an example to open in Colab](https://colab.research.google.com/github/cstausland/mapglobe/blob/main/examples/colab.ipynb).
 
 ### In a Qt application
 
