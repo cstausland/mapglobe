@@ -35,11 +35,24 @@ entries in a `basemaps.json`, in a tiles folder:
 `set_layers(names)` change what is shown (Python's `Globe` has `load_basemaps(folder)` and
 `set_basemap("osm")`); each layer has `set_layer_visible`,
 `set_layer_opacity` and `set_layer_shading`. The URL takes `{z}`, `{x}` and `{y}` (row 0
-the top), `{-y}` (row 0 the bottom, as TMS), `{s}` (one of the `subdomains`) and
-`{apikey}` (an application gives the key, `TileSet::api_key`). Downloads go into the tile
+the top), `{-y}` (row 0 the bottom, as TMS), `{quadkey}` or `{q}` (below), `{s}` (one of the
+`subdomains`) and `{apikey}` (an application gives the key, `TileSet::api_key`). Downloads go into the tile
 set's cache, `<folder>.gpkg`, and offline packages listed in `"packages"` are read first
 ([tile-store.md](tile-store.md)). Follow each tile server's terms: OpenStreetMap's ask for
 a User-Agent that names the application (`set_user_agent`).
+
+Some servers name a tile by its quadkey, one text in place of `{z}`, `{x}` and `{y}`, as Bing
+Maps does. The entry is the same but for the address, and for the lowest level, since level 0
+has an empty quadkey, which such servers seldom have a tile for:
+
+```json
+    "min_zoom": 1,
+    "url_template": "https://tiles.example.org/{quadkey}.png",
+```
+
+This is for addresses only, of maps and of heights: folders of tiles and GeoPackages keep their
+layout. The tile set must be one tile at level 0 (`"matrix_size_z0": [1, 1]`), as Web Mercator's
+is.
 
 `set_coastlines` and `set_graticule` draw the bundled coastlines and a graticule on top.
 

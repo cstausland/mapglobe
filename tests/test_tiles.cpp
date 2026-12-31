@@ -860,6 +860,26 @@ TEST_CASE("tiles: polar layers refine only at their cap, and draw over the Web M
     CHECK(surface.cap_from() == doctest::Approx(gt::MERCATOR_LIMIT));
 }
 
+TEST_CASE("tiles: quadkeys") {
+    CHECK(gt::quadkey(0, 0, 0).empty());
+    CHECK(gt::quadkey(1, 0, 0) == "0");
+    CHECK(gt::quadkey(1, 1, 0) == "1");
+    CHECK(gt::quadkey(1, 0, 1) == "2");
+    CHECK(gt::quadkey(1, 1, 1) == "3");
+    CHECK(gt::quadkey(3, 3, 5) == "213"); // the example in Bing Maps' description
+    CHECK(gt::quadkey(3, 0, 0) == "000"); // the zeros in front stay
+    // A tile's key begins with the key of the tile above it
+    CHECK(gt::quadkey(19, 277811, 152474).substr(0, 18) == gt::quadkey(18, 138905, 76237));
+
+    gt::TileSet ts = gt::parse_tile_set("t", R"({"projection": "EPSG:3857",
+        "matrix_size_z0": [1, 1], "subdomains": ["t0", "t1"],
+        "url_template": "https://{s}.example.org/a{quadkey}.jpeg?q={q}&z={z}"})");
+    CHECK(ts.tile_url(3, 3, 5) == "https://t0.example.org/a213.jpeg?q=213&z=3");
+    // A grid of two tiles at level 0 has no quadkeys: the URL is not that of a wrong tile
+    ts = gt::parse_tile_set("t", R"({"matrix_size_z0": [2, 1], "url_template": "{z}/{q}"})");
+    CHECK(ts.tile_url(1, 2, 0) == "1/{q}");
+}
+
 TEST_CASE("tiles: URL templates with {-y}, {s} and {apikey}") {
     gt::TileSet ts = gt::parse_tile_set("t", R"({"projection": "EPSG:3857",
         "matrix_size_z0": [1, 1], "url_template": "https://{s}.example.org/{z}/{x}/{y}/{-y}"})");

@@ -301,6 +301,14 @@ std::string TileSet::tile_path(const std::string& root, int z, int x, int y) con
            std::to_string(x) + "." + extension;
 }
 
+std::string quadkey(int z, int x, int y) {
+    std::string key;
+    for (int level = z - 1; level >= 0; --level) {
+        key += static_cast<char>('0' + ((x >> level) & 1) + 2 * ((y >> level) & 1));
+    }
+    return key;
+}
+
 std::string TileSet::tile_url(int z, int x, int y) const {
     std::string url = url_template;
     replace_all(url, "{z}", std::to_string(z));
@@ -309,6 +317,11 @@ std::string TileSet::tile_url(int z, int x, int y) const {
     if (url.find("{-y}") != std::string::npos) {
         const long long rows = static_cast<long long>(std::max(matrix_size_z0[1], 1)) << z;
         replace_all(url, "{-y}", std::to_string(rows - 1 - y));
+    }
+    if (matrix_size_z0[0] == 1 && matrix_size_z0[1] == 1) {
+        const std::string key = quadkey(z, x, y);
+        replace_all(url, "{quadkey}", key);
+        replace_all(url, "{q}", key);
     }
     if (url.find("{s}") != std::string::npos) {
         static const std::vector<std::string> abc = {"a", "b", "c"};

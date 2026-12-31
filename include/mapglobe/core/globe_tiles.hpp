@@ -91,6 +91,11 @@ std::optional<PolarProjection> polar_projection(const std::string& projection);
 /// in float64.
 std::array<double, 2> polar_xy(const PolarProjection& p, double lon, double lat);
 
+/// The quadkey of a tile, as Bing Maps numbers them: a digit 0 to 3 for each level, the
+/// quarter of the tile above (1 to the right, 2 down; row 0 the top). So a tile's key begins
+/// with the key of the one above it. Level 0, the whole map, has the empty key.
+std::string quadkey(int z, int x, int y);
+
 /// One entry of basemaps.json.
 struct TileSet {
     std::string name;
@@ -104,8 +109,9 @@ struct TileSet {
     int max_zoom = 0;
     std::string folder;
     std::string extension; // basemaps.json calls it "format"
-    /// {z}, {x} and {y} (row 0 the top), and also {-y} (row 0 the bottom, as TMS), {s} (one
-    /// of the subdomains) and {apikey} (api_key).
+    /// {z}, {x} and {y} (row 0 the top), and also {-y} (row 0 the bottom, as TMS), {quadkey}
+    /// or {q} (the three as one text, quadkey()), {s} (one of the subdomains) and {apikey}
+    /// (api_key).
     std::string url_template;
     /// The entry's "subdomains" (a list, or a text of one-letter names, "abc"); none means
     /// a, b and c.
@@ -131,7 +137,8 @@ struct TileSet {
     bool is_geographic_pyramid() const;
     /// The local file of a tile ("/" separated), or "" when there is no local folder.
     std::string tile_path(const std::string& root, int z, int x, int y) const;
-    /// The URL of a tile (url_template filled in; the key percent-encoded).
+    /// The URL of a tile (url_template filled in; the key percent-encoded). {quadkey} stays
+    /// as it is where the grid is not one tile at level 0: quadkeys cannot tell its tiles apart.
     std::string tile_url(int z, int x, int y) const;
     /// The tile set's cache file, <root>/<folder>.gpkg ("/" separated), or "" when there
     /// is no root or folder.
