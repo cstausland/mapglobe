@@ -255,7 +255,7 @@ class Globe(GlobeCalls):
     def _pause(self, seconds):
         """Wait so long for news from the pages, or a little less."""
         if self._channels:
-            from mapglobe._cell import hear
+            from mapglobe._kernel import hear
             if hear(seconds):
                 return
         with self._changed:

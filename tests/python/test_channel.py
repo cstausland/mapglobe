@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.environ.get("MAPGLOBE_PYTHON_PATH",
                                   os.path.join(HERE, "build", "msvc", "python")))
 import mapglobe  # noqa: E402
-from mapglobe import _channel  # noqa: E402
+from mapglobe import _channel, _kernel  # noqa: E402
 
 VIEW = {"camera": {"lon": 20.0, "lat": 30.0, "height": 5e6, "heading": 0.0, "tilt": 0.0,
                    "roll": 0.0},
@@ -273,7 +273,7 @@ class ChannelTest(unittest.TestCase):
         thread = threading.Thread(target=page)
         thread.start()
         with mock.patch("mapglobe._window.app_browser", lambda shown: None), \
-                mock.patch.dict(sys.modules, {"mapglobe._cell": types.SimpleNamespace(
+                mock.patch.dict(sys.modules, {"mapglobe._kernel": types.SimpleNamespace(
                     hear=lambda seconds: False)}):
             picture = self.globe.picture(300, 200)
         thread.join()
@@ -286,11 +286,14 @@ class ChannelTest(unittest.TestCase):
 
     def test_a_running_cell_hears_the_globe(self):
         """Of the messages that wait, the globes' are taken and the others go on, in order."""
-        from mapglobe import _globe  # noqa: F401
         waiting, passed, heard = [], [], []
 
         class Again(Exception):
             pass
+
+        class Ours:
+            def hear(self, *what):
+                heard.append(what)
 
         class Socket:
             def poll(self, ms, flag):
@@ -325,30 +328,26 @@ class ChannelTest(unittest.TestCase):
         old = types.SimpleNamespace(session=session, shell_stream=stream)
         shell = types.SimpleNamespace(kernel=None)
         modules = {"IPython": types.SimpleNamespace(get_ipython=lambda: shell),
-                   "zmq": types.SimpleNamespace(POLLIN=1, NOBLOCK=1, Again=Again),
-                   "anywidget": types.SimpleNamespace(AnyWidget=object)}
+                   "zmq": types.SimpleNamespace(POLLIN=1, NOBLOCK=1, Again=Again)}
         with mock.patch.dict(sys.modules, modules):
-            sys.modules.pop("mapglobe._cell", None)
-            from mapglobe import _cell
-            sys.modules.pop("mapglobe._cell", None)
-            channel = types.SimpleNamespace(hear=lambda *what: heard.append(what))
-            _cell._channels = {"ours": channel}
-            self.assertFalse(_cell.hear(0.0))  # not in a notebook
+            channel = Ours()
+            _kernel.channels["ours"] = channel
+            self.assertFalse(_kernel.hear(0.0))  # not in a notebook
             for shell.kernel in (old, new):
                 run = message("execute_request", {"code": "1"})
                 other, state = said("another's", 2), said("ours", {}, "update")
                 waiting[:] = [run, said("ours", 1), other, state, said("ours", 3)]
-                self.assertTrue(_cell.hear(0.0))
+                self.assertTrue(_kernel.hear(0.0))
                 self.assertEqual(passed, [run, other, state])
                 self.assertEqual(heard, [(1, ["a buffer"]), (3, ["a buffer"])])
                 passed.clear()
                 heard.clear()
-            thread = threading.Thread(target=lambda: heard.append(_cell.hear(0.0)))
+            thread = threading.Thread(target=lambda: heard.append(_kernel.hear(0.0)))
             thread.start()  # the cell's own thread alone may read them
             thread.join()
             self.assertEqual(heard, [False])
             shell.kernel = types.SimpleNamespace(session=session)  # another kind of kernel
-            self.assertFalse(_cell.hear(0.0))
+            self.assertFalse(_kernel.hear(0.0))
 
     def test_the_widget(self):
         """With a stand-in for anywidget."""
@@ -386,7 +385,7 @@ class ChannelTest(unittest.TestCase):
 try:
     import traitlets  # noqa: F401
 except ImportError:
-    del ChannelTest.test_the_widget, ChannelTest.test_a_running_cell_hears_the_globe
+    del ChannelTest.test_the_widget
 
 if __name__ == "__main__":
     unittest.main()
