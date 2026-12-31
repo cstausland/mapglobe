@@ -196,10 +196,12 @@ const listening = new Set();
 let sending = Promise.resolve(); // one after the other
 window.model = {
   get: (name) => ({width: 0, height: 400})[name],
-  on: (_, f) => listening.add(f),
+  on: (name, f) => { if (name === "msg:custom") { listening.add(f); } },
   off: (_, f) => listening.delete(f),
-  send: (message) => {
-    sending = sending.then(() => fetch("/said", {method: "POST", body: JSON.stringify(message)}));
+  send: (message, _, buffers = []) => {
+    const head = new TextEncoder().encode(JSON.stringify(message));
+    const body = new Blob([new Uint32Array([head.length]), head, ...buffers]);
+    sending = sending.then(() => fetch("/said", {method: "POST", body}));
   },
 };
 (async () => {
@@ -248,12 +250,13 @@ class Notebook:
                 head = json.dumps(content).encode()
                 to_page.put(struct.pack("<I", len(head)) + head + b"".join(buffers or []))
         self.channel = Channel(globe, globe._files(), send)
+        globe._channels.append(self.channel)
 
         def hear():
             while True:
                 said = to_python.get()
                 with self.busy:
-                    self.channel.hear(said)
+                    self.channel.hear(*said)
         threading.Thread(target=hear, daemon=True).start()
 
         class Handler(BaseHTTPRequestHandler):
@@ -283,9 +286,10 @@ class Notebook:
                     self.give(CELL)
 
             def do_POST(self):
-                said = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                end = 4 + int.from_bytes(body[:4], "little")
                 if not is_lost(1):
-                    to_python.put(said)
+                    to_python.put((json.loads(body[4:end]), [body[end:]] if body[end:] else []))
                 self.give(b"")
 
         class Server(ThreadingHTTPServer):

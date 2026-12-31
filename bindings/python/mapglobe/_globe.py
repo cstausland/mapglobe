@@ -13,9 +13,10 @@ import urllib.parse
 import warnings
 import weakref
 
-from mapglobe import _core
+from mapglobe import _core, _window
 from mapglobe._calls import GlobeCalls
-from mapglobe._window import HiddenBrowser, in_notebook, is_interactive, notebook_html, open_window
+from mapglobe._window import (HiddenBrowser, in_notebook, is_elsewhere, is_interactive,
+                              notebook_html, open_window)
 
 _FOLDER = os.path.dirname(os.path.abspath(__file__))
 _DATA = os.path.join(_FOLDER, "data")
@@ -73,7 +74,8 @@ class Picture:
 
 
 class _Wanted:
-    """A picture that a hidden page is to draw. calls: what brings its globe to this state."""
+    """A picture that a page out of sight is to draw. calls: what brings its globe to this
+    state."""
 
     def __init__(self, calls, width, height, time_ms):
         self.calls = calls
@@ -81,8 +83,13 @@ class _Wanted:
         self.height = height
         self.time_ms = time_ms
         self.body = b""
+        self.asked = False  # whether a page has begun with it
+        self.parts = {}  # of the body, when it comes in parts
         self.whole = False
         self.came = threading.Event()
+
+    def about(self):
+        return json.dumps({"width": self.width, "height": self.height, "time": self.time_ms})
 
     def take(self, body, whole):
         self.body = body
@@ -182,12 +189,13 @@ class Globe(GlobeCalls):
         self._last_page = 0
         self._sent_files = {}  # path -> (time, size) when it was sent
         self._server = None
+        self._channels = []  # of the notebook cells that show it without an address
         self._events = None
         self._closed = False
 
     # ------------------------------------------------------------- the page
 
-    def show(self, width=None, height=None, window=None, block=None):
+    def show(self, width=None, height=None, window=None, block=None, remote=None):
         """Show the globe: in a notebook in the cell, which can be dragged taller, and
         elsewhere in a window of its own (Chrome's, Edge's, Brave's or Chromium's, or else a
         tab of the user's browser). It can be shown in several places.
@@ -195,12 +203,22 @@ class Globe(GlobeCalls):
         width, height: in pixels; None: 1000 x 700, and in a notebook as wide as the cell and
         500 high. window: True for a window from a notebook too.
 
+        remote: whether a notebook's Python runs on another computer than the browser that
+        shows it. The globe then comes over the notebook's own connection, which needs
+        anywidget (pip install "mapglobe[notebook]"). None: so in Google Colab, on a
+        JupyterHub, in GitHub's Codespaces and where Python was started over SSH.
+
         block: wait until the window is closed. None: when a script runs, which would end
         otherwise, and the globe with it; not in a notebook or where someone types.
         False for a script that goes on itself (wait() waits later). RuntimeError when no
         browser shows the globe within a minute."""
+        if remote and (window or not in_notebook()):
+            raise RuntimeError("only a notebook can show a globe from another computer")
         if in_notebook() and not window:
             from IPython.display import display
+            if remote or (remote is None and is_elsewhere()):
+                display(self._cell(width, height or 500))
+                return
             display({"text/html": notebook_html(self.url, width, height or 500),
                      "text/plain": repr(self)}, raw=True)
             return
@@ -212,7 +230,36 @@ class Globe(GlobeCalls):
 
     def _repr_html_(self):
         """A globe that is a notebook cell's value is shown."""
-        return notebook_html(self.url, None, 500) if in_notebook() else None
+        if not in_notebook() or is_elsewhere():
+            return None
+        return notebook_html(self.url, None, 500)
+
+    def _repr_mimebundle_(self, include=None, exclude=None):
+        """The same where Python runs on another computer than the browser."""
+        if not in_notebook() or not is_elsewhere():
+            return {}
+        return self._cell(None, 500)._repr_mimebundle_()
+
+    def _cell(self, width, height):
+        """A widget with the globe, for a notebook on another computer."""
+        try:
+            from mapglobe._cell import cell_of
+        except ImportError as e:
+            raise RuntimeError(
+                "a notebook whose Python runs on another computer than the browser needs "
+                "anywidget to show the globe: pip install \"mapglobe[notebook]\", then reload "
+                "the notebook's page. If they are on the same computer: show(remote=False)"
+            ) from e
+        return cell_of(self, width, height)
+
+    def _pause(self, seconds):
+        """Wait so long for news from the pages, or a little less."""
+        if self._channels:
+            from mapglobe._cell import hear
+            if hear(seconds):
+                return
+        with self._changed:
+            self._changed.wait(seconds)
 
     def wait(self):
         """Wait until no page shows the globe any longer: its windows are closed. RuntimeError
@@ -223,9 +270,8 @@ class Globe(GlobeCalls):
         """wait(), for the pages after this number."""
         start = seen = time.monotonic()
         while not self._closed:
+            self._pause(0.1)  # short waits: Ctrl+C is heard between them
             with self._changed:
-                # Short waits: Ctrl+C is heard between them
-                self._changed.wait(0.1)
                 count, came = len(self._pages), self._last_page > before
             now = time.monotonic()
             if count:
@@ -294,22 +340,38 @@ class Globe(GlobeCalls):
         """The globe as it is now, from where the user or the program has turned it, as a
         Picture, width x height pixels: a notebook shows it, and save() writes it to a file.
 
-        A browser without a window draws it (Chrome, Edge, Brave or Chromium; RuntimeError
-        without one), so the globe need not be shown, and the panel is not in it. After
+        A browser without a window draws it (Chrome, Edge, Brave or Chromium), so the globe
+        need not be shown, and the panel is not in it. Where Python has none, as in Google
+        Colab, the notebook's page that shows the globe (show()) draws it, out of sight;
+        RuntimeError without either. After
         timeout_ms it is taken as it is, with a warning that tiles were still on their way."""
         width, height = int(width), int(height)
         if not (1 <= width <= 8192 and 1 <= height <= 8192):
             raise ValueError("a picture is 1 to 8192 pixels wide and high")
-        self.url  # the server
+        here = _window.app_browser(shown=False) is not None or not self._channels
+        if here:
+            self.url  # the server
         page = self.globe.open_page()  # for its first message: the whole state
         calls = page.take(0.0)
         page.close()
         wanted = _Wanted(calls, width, height, timeout_ms)
+        if here:
+            self._draw_here(wanted)
+        else:
+            self._draw_in_notebook(wanted)
+        if not wanted.body.startswith(b"\x89PNG"):
+            raise RuntimeError("the picture " + wanted.body.decode("utf-8", "replace"))
+        if not wanted.whole:
+            warnings.warn("the picture was taken before all its tiles were there", stacklevel=2)
+        return Picture(wanted.body, width, height)
+
+    def _draw_here(self, wanted):
         server, number = self._server, secrets.token_urlsafe(16)
         server.pictures[number] = wanted
         try:
-            with HiddenBrowser(server.ticket("?picture=" + number), width, height) as browser:
-                end = time.monotonic() + timeout_ms / 1000.0 + 60.0  # to start, and to draw
+            with HiddenBrowser(server.ticket("?picture=" + number), wanted.width,
+                               wanted.height) as browser:
+                end = time.monotonic() + wanted.time_ms / 1000.0 + 60.0  # to start, and to draw
                 while not wanted.came.wait(0.1):  # short waits: Ctrl+C is heard between them
                     if self._closed:
                         raise RuntimeError("the globe is closed")
@@ -317,11 +379,31 @@ class Globe(GlobeCalls):
                         raise RuntimeError("the hidden browser drew no picture")
         finally:
             server.pictures.pop(number, None)
-        if not wanted.body.startswith(b"\x89PNG"):
-            raise RuntimeError("the picture " + wanted.body.decode("utf-8", "replace"))
-        if not wanted.whole:
-            warnings.warn("the picture was taken before all its tiles were there", stacklevel=2)
-        return Picture(wanted.body, width, height)
+
+    def _draw_in_notebook(self, wanted):
+        number, times = secrets.token_urlsafe(16), 0
+        start = asked = time.monotonic()
+        for channel in self._channels:
+            channel.pictures[number] = wanted
+        try:
+            while not wanted.came.is_set():
+                now = time.monotonic()
+                if self._closed:
+                    raise RuntimeError("the globe is closed")
+                if not wanted.asked and now - start > 30.0:
+                    raise RuntimeError(
+                        "a picture needs Chrome, Edge, Brave or Chromium where Python runs, or "
+                        "a notebook's cell that shows the globe, and none answered: show() it "
+                        "in a cell of its own first")
+                if now - start > wanted.time_ms / 1000.0 + 90.0:
+                    raise RuntimeError("the notebook's page drew no picture")
+                if not wanted.asked and now >= asked:
+                    if any([c.ask_for_picture(number, times) for c in self._channels]):
+                        asked, times = now + 2.0, times + 1
+                self._pause(0.05)
+        finally:
+            for channel in self._channels:
+                channel.pictures.pop(number, None)
 
     def save_image(self, path, width=1000, height=700):
         """Write picture() to a PNG file."""
@@ -342,8 +424,17 @@ class Globe(GlobeCalls):
             return any(report["applied"] >= self._pages[number].sent()
                        and not report["view"]["busy"]
                        for number, report in self._reports.items())
-        with self._changed:
-            return self._changed.wait_for(settled, timeout_ms / 1000.0)
+        end = time.monotonic() + timeout_ms / 1000.0
+        while True:
+            with self._changed:
+                if not self._channels:
+                    return self._changed.wait_for(settled, timeout_ms / 1000.0)
+                if settled():
+                    return True
+            left = end - time.monotonic()
+            if left <= 0.0:
+                return False
+            self._pause(min(left, 0.05))
 
     def close(self):
         """End the pages' connections and the server. The globe cannot be shown again."""

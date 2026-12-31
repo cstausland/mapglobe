@@ -437,6 +437,23 @@ globe.show(900, 600, block=False)`);
         '        globe.add_object(mapglobe.LabelItem(10.0 + i * 0.05, 60.0, "a label"), "label")\n' +
         '        time.sleep(0.05)\n    time.sleep(1)\n1');
       await settle(python);
+      // Pictures, which the cell's page draws where Python has no browser of its own
+      await python.run('from mapglobe import _window as w\nw.app_browser = lambda shown=True: None\n1');
+      const [drawn, small] = await python.run(`import base64
+p, q = globe.picture(1000, 700), globe.picture(300, 200)
+[base64.b64encode(p.png).decode(), [q.width, q.height]]`);
+      await python.run(`w.app_browser = lambda shown=True: "${browser.path.replaceAll('\\', '/')}"\n1`);
+      const usual = await python.run('base64.b64encode(globe.picture(1000, 700).png).decode()');
+      keep('cell_picture', Buffer.from(drawn, 'base64'));
+      const off = await differ(page, Buffer.from(usual, 'base64'), Buffer.from(drawn, 'base64'));
+      say(off <= 0.05 && `${small}` === '300,200', `${off} % of the picture's pixels differ, ${small}`);
+      await page.until('document.querySelectorAll("iframe").length === 1', 'the hidden frames to go');
+      // Taken off the page and put back, as some notebooks do with a cell out of sight
+      await page.run(`{ const cell = document.getElementById('cell'), box = cell.firstChild;
+        box.remove(); setTimeout(() => cell.append(box), 200); 1 }`);
+      await pause(500);
+      await page.until(`document.querySelector('iframe')?.contentDocument?.querySelector('.controls')`, 'the globe put back');
+      await settle(python);
       // Python has let go of the page: it begins again
       await python.run('notebook.channel._drop(next(iter(notebook.channel._views)))');
       await mouse(page, 'mouseMoved', 500, 300);

@@ -391,15 +391,57 @@ class GlobeTest(unittest.TestCase):
         display.display = lambda data, raw: shown.append(data["text/html"])
         ipython = types.ModuleType("IPython")
         ipython.get_ipython, ipython.display = lambda: shell, display
-        with mock.patch.dict(sys.modules, {"IPython": ipython, "IPython.display": display}):
+        nobody = {name: "" for name in ("JUPYTERHUB_USER", "JUPYTERHUB_API_TOKEN", "CODESPACES",
+                                        "SSH_CONNECTION")}
+        with mock.patch.dict(sys.modules, {"IPython": ipython, "IPython.display": display}), \
+                mock.patch.dict(os.environ, nobody):
             self.globe.show()
             self.globe.show(400, 300)
             self.assertEqual(shown[0], self.globe._repr_html_())
             shell.kernel = None  # a terminal
             self.assertIsNone(self.globe._repr_html_())
+            with self.assertRaisesRegex(RuntimeError, "only a notebook"):
+                self.globe.show(remote=True)
         self.assertIn('src="%s"' % self.globe.url, shown[0])
         self.assertIn("width: 100%; height: 512px", shown[0])
         self.assertIn("width: 400px; height: 312px", shown[1])
+
+    def test_in_a_notebook_on_another_computer(self):
+        shown, made = [], []
+
+        class Cell:
+            def __init__(self, globe, width, height):
+                made.append((width, height))
+
+            def _repr_mimebundle_(self):
+                return {"text/plain": "a widget"}, {}
+        ipython = types.ModuleType("IPython")
+        ipython.display = types.ModuleType("IPython.display")
+        ipython.get_ipython = lambda: types.SimpleNamespace(kernel=object())
+        ipython.display.display = lambda what, raw=False: shown.append(what)
+        modules = {"IPython": ipython, "IPython.display": ipython.display,
+                   "mapglobe._cell": types.SimpleNamespace(cell_of=Cell)}
+        nobody = {name: "" for name in ("JUPYTERHUB_USER", "JUPYTERHUB_API_TOKEN", "CODESPACES",
+                                        "SSH_CONNECTION")}
+        with mock.patch.dict(sys.modules, modules), mock.patch.dict(os.environ, nobody):
+            self.assertEqual(self.globe._repr_mimebundle_(), {})
+            self.globe.show(remote=True)
+            for name in nobody:
+                with mock.patch.dict(os.environ, {name: "x"}):
+                    self.globe.show(300, 200)
+                    self.assertIsNone(self.globe._repr_html_())
+                    self.assertEqual(self.globe._repr_mimebundle_(),
+                                     ({"text/plain": "a widget"}, {}))
+                    self.globe.show(remote=False)
+                    self.assertIn("text/html", shown.pop())
+            with mock.patch.dict(sys.modules, {"google.colab": types.ModuleType("colab")}):
+                self.globe.show()
+                # Without anywidget
+                with mock.patch.dict(sys.modules, {"mapglobe._cell": None}), \
+                        self.assertRaisesRegex(RuntimeError, r"mapglobe\[notebook\]"):
+                    self.globe.show()
+        self.assertTrue(all(isinstance(cell, Cell) for cell in shown))
+        self.assertEqual(made, [(None, 500)] + [(300, 200), (None, 500)] * 4 + [(None, 500)])
 
     def test_pictures(self):
         png = b"\x89PNG a picture"

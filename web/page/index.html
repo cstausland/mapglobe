@@ -49,10 +49,16 @@
   if (cell) {
     window.fetch = cell.fetch;
   }
+  if (cell?.picture) {
+    // Draws out of sight, where a browser gives no frames, and in the pixels asked for
+    window.requestAnimationFrame = (draw) => setTimeout(() => draw(performance.now()), 16);
+    window.IntersectionObserver = class { observe() {} disconnect() {} };
+    Object.defineProperty(window, "devicePixelRatio", {value: 1});
+  }
   const {draw_picture, show_globe} = await import(cell?.page ?? "./globe_page.js");
   const say = (text) => { document.getElementById("message").textContent = text; };
   const base = cell?.base ?? new URL("./", location.href).href;
-  const picture = new URLSearchParams(location.search).get("picture");
+  const picture = cell?.picture ?? new URLSearchParams(location.search).get("picture");
   if (picture) {
     draw_picture("#globe", base, picture);
   } else {

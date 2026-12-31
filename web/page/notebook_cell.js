@@ -4,10 +4,12 @@
 // messages have numbers.
 
 const BASE = "https://globe.invalid/"; // nothing is there: channel_fetch takes these addresses
+const PART = 256 * 1024; // the most bytes in one message
 const REPEAT_MS = [1500, 3000, 6000, 12000, 24000, 48000]; // a request without an answer is made again
 
-/// The channel of one page. again(): begin again, as another page.
-function open_channel(model, again) {
+/// The channel of one page. again(): begin again, as another page. draw(id): Python wants a
+/// picture; it may say so more than once.
+function open_channel(model, again, draw) {
   const view = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("-");
   const answers = new Map(); // id -> an answer that is awaited, or on its way
   let last_id = 0, closed = false;
@@ -18,7 +20,7 @@ function open_channel(model, again) {
   // pile up: until Python confirms the last time, the pauses grow
   let said = 0, confirmed = 0, said_at = -Infinity, wait = 300, timer = null, due = Infinity;
 
-  const send = (message) => { model.send({view, ...message}); };
+  const send = (message, buffers) => { model.send({view, ...message}, undefined, buffers); };
   const say_got = () => {
     timer = null;
     due = Infinity;
@@ -75,6 +77,10 @@ function open_channel(model, again) {
       again();
       return;
     }
+    if (message.picture) {
+      draw(message.picture);
+      return;
+    }
     if (message.note) {
       last = Math.max(last, message.note);
       plan(0);
@@ -108,15 +114,15 @@ function open_channel(model, again) {
   };
   model.on("msg:custom", hear);
 
-  const ask = (path, {method = "GET", body = null, signal = null} = {}) => new Promise((done, fail) => {
+  const ask = (path, {method = "GET", body = null, signal = null, more = {}, buffers} = {}) => new Promise((done, fail) => {
     const id = ++last_id;
     const one = {done, parts: new Map(), next: 0, to: null, repeat: null};
-    const request = {method, id, path, body};
+    const request = {method, id, path, body, ...more};
     answers.set(id, one);
     let times = 0;
     const repeat = () => {
       if (times < REPEAT_MS.length && !closed) {
-        one.repeat = setTimeout(() => { send(request); repeat(); }, REPEAT_MS[times++]);
+        one.repeat = setTimeout(() => { send(request, buffers); repeat(); }, REPEAT_MS[times++]);
       }
     };
     signal?.addEventListener("abort", () => {
@@ -127,7 +133,7 @@ function open_channel(model, again) {
         try { one.to?.error(signal.reason); } catch { /* it has ended */ }
       }
     });
-    send(request);
+    send(request, buffers);
     repeat();
   });
   const close = () => {
@@ -136,10 +142,28 @@ function open_channel(model, again) {
       clearTimeout(timer);
       answers.forEach((one) => clearTimeout(one.repeat));
       model.off("msg:custom", hear);
-      send({method: "GONE"});
+      for (const ms of [0, 1000, 4000]) { // one may be lost, and nobody answers
+        setTimeout(send, ms, {method: "GONE"});
+      }
     }
   };
-  return {ask, close};
+  return {ask, close, is_closed: () => closed};
+}
+
+/// Send a picture (or a text that says why there is none) in parts, a few at a time.
+async function send_picture(channel, path, body, whole) {
+  const bytes = typeof body === "string" ? new TextEncoder().encode(body).buffer : await body.arrayBuffer();
+  const parts = Math.max(Math.ceil(bytes.byteLength / PART), 1);
+  let next = 0, answer = null;
+  const some = async () => {
+    while (next < parts) {
+      const part = next++;
+      answer = await channel.ask(path, {method: "POST", more: {part, parts, whole},
+                                        buffers: [bytes.slice(part * PART, (part + 1) * PART)]});
+    }
+  };
+  await Promise.all([some(), some(), some()]);
+  return answer;
 }
 
 const script = (text) => URL.createObjectURL(new Blob([text], {type: "text/javascript"}));
@@ -166,13 +190,55 @@ async function render({model, el}) {
   el.append(box);
 
   let channel = null, frame = null, over = false;
+  const kept = new Map(); // path -> [bytes, headers]: files that stay as they are
+  const get = async (mine, path, options) => {
+    if (!/^(data\/.*|\w+\.\w+)$/.test(path)) {
+      return mine.ask(path, options);
+    }
+    if (!kept.has(path)) {
+      const answer = await mine.ask(path, options);
+      if (answer.ok) {
+        answer.clone().arrayBuffer().then((bytes) => kept.set(path, [bytes, answer.headers]), () => {});
+      }
+      return answer;
+    }
+    const [bytes, headers] = kept.get(path);
+    return new Response(bytes, {headers});
+  };
+  /// A frame with the page, whose program is at the address `page`
+  const make_frame = (mine, html, page, more) => {
+    const made = document.createElement("iframe");
+    made.mapglobe = { // index.html takes it from here
+      page, base: BASE, ...more,
+      fetch: (address, options = {}) => {
+        if (!String(address).startsWith(BASE)) {
+          return fetch(address, options);
+        }
+        if (mine.is_closed()) {
+          // The notebook took the cell off its page, and has put it back: the frame loads anew
+          if (mine === channel) {
+            show();
+          }
+          return new Promise(() => {});
+        }
+        const path = String(address).slice(BASE.length);
+        if (options.method === "POST" && path.startsWith("pictures/")) {
+          return send_picture(mine, path, options.body, options.headers?.["X-Globe-Whole"] !== "0");
+        }
+        return get(mine, path, options);
+      },
+    };
+    made.srcdoc = html;
+    return made;
+  };
   const show = async () => {
     channel?.close();
     frame?.remove();
     if (over) {
       return;
     }
-    const mine = channel = open_channel(model, show);
+    let draw = () => {}; // once the globe is shown
+    const mine = channel = open_channel(model, show, (id) => draw(id));
     message.style.display = "grid";
     message.textContent = "";
     const late = setTimeout(() => {
@@ -182,7 +248,7 @@ async function render({model, el}) {
     try {
       const [html, page, controls, program] = await Promise.all(
         ["index.html", "globe_page.js", "globe_controls.js", "mapglobe_page.js"].map(async (name) => {
-          const answer = await mine.ask(name);
+          const answer = await get(mine, name);
           if (!answer.ok) {
             throw new Error(`${name}: ${answer.status}`);
           }
@@ -195,18 +261,36 @@ async function render({model, el}) {
       const with_controls = put(page, '"./globe_controls.js"', JSON.stringify(script(controls)));
       const whole = put(with_controls, '"./mapglobe_page.js"', JSON.stringify(
         script(put(program, "import.meta.url", JSON.stringify(BASE)))));
-      frame = document.createElement("iframe");
-      frame.mapglobe = { // index.html takes it from here
-        page: script(whole), base: BASE, again: show, gone: mine.close,
-        fetch: (address, options) => (String(address).startsWith(BASE)
-          ? mine.ask(String(address).slice(BASE.length), options) : fetch(address, options)),
-      };
+      const address = script(whole);
+      frame = make_frame(mine, html, address, {again: show, gone: mine.close});
       frame.title = "MapGlobe";
       frame.allow = "fullscreen";
       frame.allowFullscreen = true;
       frame.style.cssText = "width: 100%; height: 100%; border: 0; display: block";
-      frame.srcdoc = html;
       box.append(frame);
+      const drawn = new Set();
+      draw = (id) => {
+        if (drawn.has(id)) {
+          return;
+        }
+        drawn.add(id);
+        // On the page itself: the cell may be out of sight
+        const hidden = make_frame(mine, html, address, {picture: id});
+        hidden.setAttribute("aria-hidden", "true");
+        hidden.tabIndex = -1;
+        hidden.style.cssText = "position: fixed; left: -20000px; top: 0; border: 0; pointer-events: none";
+        const {fetch: ask} = hidden.mapglobe;
+        hidden.mapglobe.fetch = async (at, options) => {
+          try {
+            return await ask(at, options);
+          } finally {
+            if (options?.method === "POST") {
+              setTimeout(() => hidden.remove()); // it has been sent
+            }
+          }
+        };
+        document.body.append(hidden);
+      };
       message.style.display = "none";
     } catch (error) {
       console.error(error);
@@ -215,9 +299,16 @@ async function render({model, el}) {
       clearTimeout(late);
     }
   };
+  // Jupyter tells its widgets that their Python is restarted
+  const lost = () => {
+    (frame?.contentDocument?.getElementById("message") ?? message).textContent =
+      "Python was restarted. Run the cell again for a globe that it steers.";
+  };
+  model.on("comm_live_update", lost);
   show();
   return () => {
     over = true;
+    model.off("comm_live_update", lost);
     channel?.close();
   };
 }

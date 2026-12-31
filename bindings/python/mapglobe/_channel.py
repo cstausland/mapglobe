@@ -84,12 +84,13 @@ class Channel:
         self._timers = []  # (time, count, _Message, or _View for a note)
         self._count = itertools.count()
         self._thread = None  # while there is something to send
+        self.pictures = {}  # id -> what is asked for (_globe.py's _Wanted)
         self._heard = 0.0
         self._hearing_since = 0.0
 
     # ------------------------------------------------------------- what the pages say
 
-    def hear(self, said):
+    def hear(self, said, buffers=()):
         name, method = said["view"], said["method"]
         with self._wake:
             view = self._views.get(name)
@@ -115,7 +116,10 @@ class Channel:
             view.asked.add(number)
         path = said["path"]
         if method == "POST":
-            self._answer(view, number, self._take(view, path, said["body"]))
+            if path.startswith("pictures/"):
+                self._answer(view, number, self._take_picture(path, said, buffers))
+            else:
+                self._answer(view, number, self._take(view, path, said["body"]))
         elif path == "calls":
             self._open(view, number)
         elif path == "there":
@@ -123,6 +127,8 @@ class Channel:
             self._answer(view, number, 404 if globe is None or globe._closed else 200)
         elif path.startswith("tiles/"):
             self._send_tile(view, number, path)
+        elif path.startswith("pictures/"):
+            self._send_wanted(view, number, path)
         elif path in self._files:
             self._send_file(view, number, path)
         else:
@@ -179,6 +185,40 @@ class Channel:
             return 400
         return 204
 
+    # ------------------------------------------------------------- pictures
+
+    def ask_for_picture(self, number, times):
+        """Ask a page for a picture (self.pictures), the one heard last first and another the
+        next time. A page may be asked more than once. False when there is none."""
+        with self._wake:
+            views = sorted((v for v in self._views.values() if v.page_number),
+                           key=lambda v: -v.heard)
+            if views:
+                view = views[times % len(views)]
+                self._put(_Message(None, {"view": view.name, "picture": number}, None, 0, None))
+            return bool(views)
+
+    def _send_wanted(self, view, number, path):
+        wanted = self.pictures.get(path[len("pictures/"):])
+        if wanted is None:
+            self._answer(view, number, 404)
+            return
+        wanted.asked = True
+        self._answer(view, number, 200, wanted.calls, "application/octet-stream",
+                     more={"X-Globe-Picture": wanted.about()})
+
+    def _take_picture(self, path, said, buffers):
+        """A part of a picture."""
+        wanted = self.pictures.get(path[len("pictures/"):])
+        if wanted is None:
+            return 404
+        if not buffers:
+            return 400
+        wanted.parts[said["part"]] = bytes(buffers[0])
+        if len(wanted.parts) == said["parts"]:
+            wanted.take(b"".join(wanted.parts[k] for k in sorted(wanted.parts)), said["whole"])
+        return 204
+
     # ------------------------------------------------------------- the answers
 
     def _head(self, view, number, status, headers=None, packed=False):
@@ -186,8 +226,9 @@ class Channel:
         self.put(view, {"id": number, "k": 0, "kind": "head", "status": status,
                         "headers": headers or {}, "packed": packed})
 
-    def _answer(self, view, number, status, body=b"", content_type="text/plain", packed=False):
-        self._head(view, number, status, {"Content-Type": content_type}, packed)
+    def _answer(self, view, number, status, body=b"", content_type="text/plain", packed=False,
+                more=None):
+        self._head(view, number, status, {"Content-Type": content_type, **(more or {})}, packed)
         rank = 0 if len(body) <= SMALL else 1
         k = 0
         for at in range(0, len(body), PART):

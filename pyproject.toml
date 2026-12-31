@@ -3,6 +3,8 @@
 # (mapglobe.qt).
 #   pip install mapglobe        (ready-built wheels)
 #   pip install mapglobe[qt]    (the same, and PySide6 for mapglobe.qt)
+#   pip install mapglobe[notebook]  (the same, and anywidget for a notebook whose Python
+#                                runs on another computer than the browser)
 #   pip install .               (from the source: a C++20 compiler and CMake 3.25 or newer;
 #                                for mapglobe.qt also Qt 6.12 for that compiler, in
 #                                MAPGLOBE_QT_DIR or with
@@ -50,6 +52,7 @@ classifiers = [
 
 [project.optional-dependencies]
 qt = ["PySide6-Essentials>=6.12.1,<6.13"]
+notebook = ["anywidget>=0.9"]
 
 [project.urls]
 Homepage = "https://github.com/cstausland/mapglobe"

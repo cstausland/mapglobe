@@ -252,11 +252,111 @@ class ChannelTest(unittest.TestCase):
         self.assertIsNone(globe())
         self.answer(1)
 
+    def test_a_picture_that_the_page_draws(self):
+        png = b"\x89PNG" + os.urandom(500_000)
+        self.globe._channels.append(self.channel)
+        self.globe.add_object(mapglobe.LabelItem(10.0, 60.0, "the label"), "label")
+
+        def page():
+            self.say("GET", 1, "calls")
+            number = self.wait(lambda came: [c["picture"] for _, c, _ in came if "picture" in c],
+                               10.0)[0]
+            path = "pictures/" + number
+            self.say("GET", 2, path)
+            status, headers, calls = self.answer(2)
+            seen.append((status, json.loads(headers["X-Globe-Picture"]), b"the label" in calls))
+            for part in (1, 0, 0, 2):  # in any order, and one twice
+                self.channel.hear({"view": "a", "method": "POST", "id": 3 + part, "path": path,
+                                   "part": part, "parts": 3, "whole": True},
+                                  [memoryview(png)[part * 200_000:(part + 1) * 200_000]])
+        seen = []
+        thread = threading.Thread(target=page)
+        thread.start()
+        with mock.patch("mapglobe._window.app_browser", lambda shown: None), \
+                mock.patch.dict(sys.modules, {"mapglobe._cell": types.SimpleNamespace(
+                    hear=lambda seconds: False)}):
+            picture = self.globe.picture(300, 200)
+        thread.join()
+        self.assertEqual((picture.png, picture.width, picture.height), (png, 300, 200))
+        self.assertEqual(seen, [(200, {"width": 300, "height": 200, "time": 30000}, True)])
+        self.assertEqual(self.channel.pictures, {})
+        self.assertIsNone(self.globe._server)  # nobody could reach it
+        self.say("GET", 9, "pictures/another")
+        self.assertEqual(self.answer(9)[0], 404)
+
+    def test_a_running_cell_hears_the_globe(self):
+        """Of the messages that wait, the globes' are taken and the others go on, in order."""
+        from mapglobe import _globe  # noqa: F401
+        waiting, passed, heard = [], [], []
+
+        class Again(Exception):
+            pass
+
+        class Socket:
+            def poll(self, ms, flag):
+                return bool(waiting)
+
+            def recv_multipart(self, flag, copy):
+                if not waiting:
+                    raise Again
+                return waiting.pop(0)
+
+        class Part:
+            def __init__(self, value):
+                self.bytes = json.dumps(value).encode()
+
+        def message(kind, content):
+            return ["who", "|", b"signature", Part({"msg_type": kind}), Part({}), Part({}),
+                    Part(content)]
+
+        def said(to, what, method="custom"):
+            return message("comm_msg", {"comm_id": to, "data": {"method": method, "content": what}})
+        session = types.SimpleNamespace(
+            feed_identities=lambda m, copy: (m[:1], m[2:]), unpack=json.loads,
+            deserialize=lambda parts, content, copy: {"content": json.loads(parts[4].bytes),
+                                                      "buffers": ["a buffer"]})
+        stream = types.SimpleNamespace(socket=Socket(), _recv_callback=passed.append,
+                                       _run_callback=lambda called, *more: called(*more))
+        new = types.SimpleNamespace(session=session, shell_stream=None,
+                                    shell_channel_thread=types.SimpleNamespace(
+                                        manager=types.SimpleNamespace(
+                                            get_shell_channel_to_subshell_pair=lambda _:
+                                            types.SimpleNamespace(to_stream=stream))))
+        old = types.SimpleNamespace(session=session, shell_stream=stream)
+        shell = types.SimpleNamespace(kernel=None)
+        modules = {"IPython": types.SimpleNamespace(get_ipython=lambda: shell),
+                   "zmq": types.SimpleNamespace(POLLIN=1, NOBLOCK=1, Again=Again),
+                   "anywidget": types.SimpleNamespace(AnyWidget=object)}
+        with mock.patch.dict(sys.modules, modules):
+            sys.modules.pop("mapglobe._cell", None)
+            from mapglobe import _cell
+            sys.modules.pop("mapglobe._cell", None)
+            channel = types.SimpleNamespace(hear=lambda *what: heard.append(what))
+            _cell._channels = {"ours": channel}
+            self.assertFalse(_cell.hear(0.0))  # not in a notebook
+            for shell.kernel in (old, new):
+                run = message("execute_request", {"code": "1"})
+                other, state = said("another's", 2), said("ours", {}, "update")
+                waiting[:] = [run, said("ours", 1), other, state, said("ours", 3)]
+                self.assertTrue(_cell.hear(0.0))
+                self.assertEqual(passed, [run, other, state])
+                self.assertEqual(heard, [(1, ["a buffer"]), (3, ["a buffer"])])
+                passed.clear()
+                heard.clear()
+            thread = threading.Thread(target=lambda: heard.append(_cell.hear(0.0)))
+            thread.start()  # the cell's own thread alone may read them
+            thread.join()
+            self.assertEqual(heard, [False])
+            shell.kernel = types.SimpleNamespace(session=session)  # another kind of kernel
+            self.assertFalse(_cell.hear(0.0))
+
     def test_the_widget(self):
         """With a stand-in for anywidget."""
         import traitlets  # noqa: F401
 
         class AnyWidget(traitlets.HasTraits):
+            model_id = "a widget"
+
             def on_msg(self, called):
                 self.called = called
 
@@ -274,6 +374,7 @@ class ChannelTest(unittest.TestCase):
             from mapglobe._cell import cell_of
             widget = cell_of(self.globe, None, 400)
             sys.modules.pop("mapglobe._cell", None)
+        self.assertIn("Reload this page", repr(widget))
         self.assertEqual((widget._esm, widget.width, widget.height), ("// notebook_cell.js", 0, 400))
         widget.called(widget, {"view": "a", "method": "GET", "id": 1, "path": "there"}, [])
         end = time.monotonic() + 5.0
@@ -285,7 +386,7 @@ class ChannelTest(unittest.TestCase):
 try:
     import traitlets  # noqa: F401
 except ImportError:
-    del ChannelTest.test_the_widget
+    del ChannelTest.test_the_widget, ChannelTest.test_a_running_cell_hears_the_globe
 
 if __name__ == "__main__":
     unittest.main()

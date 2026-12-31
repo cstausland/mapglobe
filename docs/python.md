@@ -78,10 +78,16 @@ recent years has.
 Drag its lower right corner to make it higher. `show(window=True)` opens a window there too.
 The notebook [examples/globe.ipynb](../examples/globe.ipynb) goes through most of this.
 
-**Python and the browser must be on the same computer.** The page comes from a small server in
-the Python program, which answers only this computer, at an address (`globe.url`) with a secret
-in it. So a notebook on another computer, as in Google Colab or on a JupyterHub, can make
-pictures (`picture()`) if it has a browser, but cannot show the live globe.
+The page comes from a small server in the Python program, which answers only this computer, at
+an address (`globe.url`) with a secret in it.
+
+**A notebook whose Python runs on another computer** than the browser, as in Google Colab or on
+a JupyterHub, cannot reach that server. There the globe comes over the notebook's own
+connection, which needs `pip install "mapglobe[notebook]"` (it adds anywidget) before the
+notebook's page is opened, or reload the page after it. `show()` finds out by itself in Colab,
+on a JupyterHub, in GitHub's Codespaces and where Python was started over SSH; elsewhere say
+`show(remote=True)`. The one difference: while a cell runs, Python does not hear of clicks until
+the cell has ended, or waits in `settle()`, `picture()` or `wait()`.
 
 **Signals** tell what the user does: `objectClicked`, `emptyClicked`, `objectHovered`,
 `viewChanged`, `handleDragged` and the others of `GlobeWidget` (below). `connect(function)` has
@@ -106,7 +112,8 @@ place of the one before.
 **Pictures.** `globe.picture(width, height)` is the globe as it is now, as a PNG: a notebook
 shows it, `.save(path)` writes it, and `.png` has its bytes. `globe.save_image("oslo.png", 1600,
 900)` does it in one go. A browser out of sight draws it (Chrome, Edge, Brave or Chromium), so
-the globe need not be shown. It takes a few seconds.
+the globe need not be shown. It takes a few seconds. Where Python has no browser, as in Colab,
+the page of a notebook that shows the globe draws it: `show()` the globe first.
 
 `settle()` waits until a page shows everything asked for so far, and `close()` ends the globe;
 `with mapglobe.Globe() as globe:` closes it at the end.

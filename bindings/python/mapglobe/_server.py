@@ -111,8 +111,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.answer(404)
             return
         self.answer(200, wanted.calls, "application/octet-stream",
-                    {"X-Globe-Picture": json.dumps({"width": wanted.width, "height": wanted.height,
-                                                    "time": wanted.time_ms})})
+                    {"X-Globe-Picture": wanted.about()})
 
     def send_tile(self, path):
         found = TILE.fullmatch(path)

@@ -130,6 +130,14 @@ def in_notebook():
     return getattr(_shell(), "kernel", None) is not None
 
 
+def is_elsewhere():
+    """Whether the browser that shows the notebook is on another computer than this one, as far
+    as can be told: Google Colab, a JupyterHub, GitHub's Codespaces, or reached over SSH."""
+    return "google.colab" in sys.modules or any(
+        os.environ.get(name) for name in ("JUPYTERHUB_USER", "JUPYTERHUB_API_TOKEN",
+                                          "CODESPACES", "SSH_CONNECTION"))
+
+
 def is_interactive():
     """Whether someone types the program line by line."""
     return bool(hasattr(sys, "ps1") or sys.flags.interactive or _shell() is not None)
