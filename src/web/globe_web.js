@@ -354,6 +354,18 @@ var LibraryMapGlobe = {
     return 1;
   },
 
+  // Asked for once more, as the browser says why in an event of that moment
+  mapglobe_js_refusal__deps: ["$UTF8ToString", "$stringToNewUTF8"],
+  mapglobe_js_refusal: (selector) => {
+    const canvas = document.querySelector(UTF8ToString(selector));
+    let why = canvas ? "" : "there is no such canvas";
+    const hear = (e) => { why = e.statusMessage ?? ""; };
+    canvas?.addEventListener("webglcontextcreationerror", hear);
+    canvas?.getContext("webgl2");
+    canvas?.removeEventListener("webglcontextcreationerror", hear);
+    return stringToNewUTF8(why);
+  },
+
   mapglobe_js_one_finger__deps: ["$MapGlobe"],
   mapglobe_js_one_finger: (view, forPage) => {
     const it = MapGlobe.views.get(view);

@@ -17,6 +17,9 @@ std::uint8_t* mapglobe_js_label(const char* text, double pixels, const char* fam
                                 int* size);
 std::uint8_t* mapglobe_js_symbol(int side, const double* points, int count, double radius,
                                  const char* fill, const char* outline, double outline_width);
+/// Why the browser gives this canvas no WebGL 2, in its own words ("" when it does not say).
+/// The caller frees it.
+char* mapglobe_js_refusal(const char* selector);
 int mapglobe_js_attach(int view, const char* selector);
 void mapglobe_js_detach(int view);
 /// Whether one finger scrolls the page (1) or turns the globe (0).

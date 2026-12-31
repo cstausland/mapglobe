@@ -470,6 +470,23 @@ p, q = globe.picture(1000, 700), globe.picture(300, 200)
       await page.close();
     }
   },
+  'a browser without WebGL 2 says what to do': async (python) => {
+    // As one that has turned its graphics off after a fault
+    const other = await start_browser(browser_path, ['--disable-gpu', '--disable-software-rasterizer']);
+    try {
+      const page = await other.open(python.address, {width: 480, height: 320});
+      await page.until('document.getElementById("message")?.textContent', 'the message');
+      const text = await page.run('document.getElementById("message").textContent');
+      say(text.includes('restart the browser') && /The browser says: \S/.test(text), `said: "${text}"`);
+      const [left, top, right, bottom] = await page.run(
+        '(({left, top, right, bottom}) => [left, top, right, bottom])(document.getElementById("message").getBoundingClientRect())');
+      say(left >= 0 && top >= 0 && right <= 480 && bottom <= 320, `the message is at ${[left, top, right, bottom]}`);
+      keep('no graphics', await page.picture());
+      return text.split('The browser says: ')[1].slice(0, 60);
+    } finally {
+      await other.stop();
+    }
+  },
   'the program ends': async (python, open) => {
     const page = await open();
     await settle(python);

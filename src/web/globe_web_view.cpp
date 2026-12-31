@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
 #include <emscripten/html5_webgl.h>
@@ -87,7 +88,14 @@ GlobeView::GlobeView(const std::string& canvas)
     context_ = static_cast<long>(emscripten_webgl_create_context(canvas.c_str(), &wanted));
     if (context_ <= 0) {
         // The destructor runs: the constructor this one started with has finished
-        throw std::runtime_error("no WebGL 2 on the canvas " + canvas);
+        char* const text = mapglobe_js_refusal(canvas.c_str());
+        const std::string why = text;
+        std::free(text);
+        throw std::runtime_error(
+            "the browser gives no WebGL 2, its 3D graphics, for the canvas " + canvas +
+            ". It may have turned them off after a fault: restart the browser, and see that "
+            "graphics acceleration is on in its settings." +
+            (why.empty() ? "" : " The browser says: " + why));
     }
     if (!start_drawing()) {
         throw std::runtime_error("the globe cannot be drawn: " + device_.error);

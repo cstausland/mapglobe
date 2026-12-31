@@ -72,7 +72,8 @@ globe.wait()                         # until the window is closed
 
 The window is Chrome's, Edge's, Brave's or Chromium's. With only another browser, such as
 Firefox or Safari, the globe opens in a tab of it. It needs WebGL 2, which every browser of
-recent years has.
+recent years has. A browser may turn it off after a fault in its graphics, for every page. The
+globe then says so: restart the browser, and see that graphics acceleration is on in its settings.
 
 **In a notebook**, `show()` puts the globe in the cell, and the cells after it go on changing it.
 Drag its lower right corner to make it higher. `show(window=True)` opens a window there too.
