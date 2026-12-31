@@ -150,7 +150,7 @@ Its tests and programs are then left out.
 include(FetchContent)
 FetchContent_Declare(mapglobe
     GIT_REPOSITORY https://github.com/cstausland/mapglobe.git
-    GIT_TAG v0.5.0)
+    GIT_TAG v0.6.0)
 FetchContent_MakeAvailable(mapglobe)
 target_link_libraries(my_app PRIVATE mapglobe::qt)
 ```
